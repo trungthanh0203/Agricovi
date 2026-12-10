@@ -577,3 +577,4 @@ Chủ sản phẩm chốt (21/11/2026): tên hiển thị **Acovin** (bỏ chữ
 - **Tra lô** (Sản xuất → Doanh thu): nhập mã lô hoặc số phiếu bán → khách đã mua, HTX đã thu mua, và các lần bán cùng vụ chưa ghi lô.
 - Chưa làm: HTX bán tiếp hàng đã thu mua từ vụ riêng của hộ (app chưa có phiếu bán cho hàng này); ghi doanh thu từ đơn website chưa chọn lô ngay (bấm Sửa khoản bán để gắn).
 - Ghi doanh thu từ đơn website **không còn được miễn** kiểm tra cách ly (bỏ giới hạn nêu ở D96).
+- **Mã QR của vụ (đổi D50):** vụ đã công khai thì mã chỉ chứa link `/truyxuat/VU-…` để quét là mở trang web; chưa công khai (hoặc bị ẩn) thì mã vẫn chứa chữ, màn QR nhắc công khai và chủ cơ sở bấm công khai ngay tại đó. Ngừng công khai thì tem đã in mở ra trang báo không có thông tin; công khai lại dùng được như cũ. Mã QR tài khoản giữ nguyên dạng chữ.

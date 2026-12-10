@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CycleStat } from '../lib/cycleStatsLogic';
 import { profitPending, profitPendingText, statWarnings } from '../lib/cycleStatsLogic';
-import { buildCycleQr, cycleCode, fetchCycleTrace, qrSvg } from '../lib/qr';
+import { cycleCode, fetchCycleQr, qrSvg } from '../lib/qr';
 import { useOnline } from '../lib/hooks';
 
 const money = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} đ`;
@@ -31,7 +31,7 @@ export function CycleProfitReport({ info, s }: { info: ProfitReportInfo; s: Cycl
   useEffect(() => {
     let off = false;
     if (!navigator.onLine) return;
-    fetchCycleTrace(info.cycleId).then((t) => { if (!off) setQrText(buildCycleQr(t)); }).catch(() => undefined);
+    fetchCycleQr(info.cycleId).then((r) => { if (!off) setQrText(r.text); }).catch(() => undefined);
     return () => { off = true; };
   }, [info.cycleId]);
 

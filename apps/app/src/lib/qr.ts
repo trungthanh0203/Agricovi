@@ -124,8 +124,24 @@ export function buildCycleQr(t: CycleTrace): string {
   } else {
     lines.push('Vật tư đã dùng: chưa ghi');
   }
-  const site = (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined)?.replace(/\/$/, '');
-  if (site) lines.push(`Xem trên website: ${site}/truyxuat/${cycleCode(t.cycle_id)}`);
   lines.push(`Cập nhật: ${new Date(t.generated_at).toLocaleString('vi-VN')}`, `Mã vụ: ${cycleCode(t.cycle_id)} (${t.cycle_id})`);
   return lines.join('\n');
+}
+
+/**
+ * Mã QR của vụ tùy theo việc vụ đã công khai trên website chưa:
+ * 'public' = mã chỉ chứa đường link, quét là mở trang truy xuất;
+ * 'private' (chưa công khai) hoặc 'hidden' (quản trị ẩn) = mã chứa chữ, vì mở link sẽ không có gì để xem.
+ */
+export interface CycleQrData { text: string; state: 'public' | 'private' | 'hidden' }
+
+export async function fetchCycleQr(cycleId: string): Promise<CycleQrData> {
+  const trace = await fetchCycleTrace(cycleId);
+  const { data, error } = await supabase!.from('public_cycles').select('code, is_visible, hidden_by_admin').eq('cycle_id', cycleId).maybeSingle();
+  if (error) throw new Error(error.message);
+  const pub = data as { code: string; is_visible: boolean; hidden_by_admin: boolean } | null;
+  const site = (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined)?.replace(/\/$/, '');
+  if (pub?.hidden_by_admin) return { text: buildCycleQr(trace), state: 'hidden' };
+  if (pub?.is_visible && site) return { text: `${site}/truyxuat/${pub.code}`, state: 'public' };
+  return { text: buildCycleQr(trace), state: 'private' };
 }

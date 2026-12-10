@@ -5,6 +5,9 @@ import { supabase } from '../lib/supabase';
 
 interface PubStatus { code: string; is_visible: boolean; hidden_by_admin: boolean; published_at: string; version: number }
 
+/** Lời xác nhận trước khi công khai lần đầu (dùng chung với màn mã QR vụ) */
+export const PUBLISH_CONFIRM = 'CÔNG KHAI vụ này lên website?\n\nThông tin sẽ hiện cho mọi người: tên vụ, sản phẩm, phân khu và vị trí, ngày bắt đầu/kết thúc, phân - thuốc - vật tư đã dùng, giấy phép còn hạn của cơ sở.\n\nKHÔNG công khai: chi phí, doanh thu, nhật ký chi tiết, tiền công.\n\nBạn có thể ngừng công khai bất cứ lúc nào.';
+
 /**
  * Công khai vụ lên website (D53): CHỈ chủ cơ sở bấm, sau khi đọc rõ thông tin nào sẽ hiện công khai. Không bao giờ tự công khai.
  * Bản công khai là ảnh chụp tại lúc bấm; thông tin vụ đổi sau đó thì bấm "Cập nhật bản công khai". Ngừng công khai có hiệu lực ngay.
@@ -36,7 +39,7 @@ export function PublishCycle({ cycleId }: { cycleId: string }) {
   function publish(update: boolean) {
     const msg = update
       ? 'Cập nhật bản công khai theo thông tin mới nhất của vụ?'
-      : 'CÔNG KHAI vụ này lên website?\n\nThông tin sẽ hiện cho mọi người: tên vụ, sản phẩm, phân khu và vị trí, ngày bắt đầu/kết thúc, phân - thuốc - vật tư đã dùng, giấy phép còn hạn của cơ sở.\n\nKHÔNG công khai: chi phí, doanh thu, nhật ký chi tiết, tiền công.\n\nBạn có thể ngừng công khai bất cứ lúc nào.';
+      : PUBLISH_CONFIRM;
     if (window.confirm(msg)) void run('publish_cycle');
   }
 
@@ -52,7 +55,7 @@ export function PublishCycle({ cycleId }: { cycleId: string }) {
           <p><span className="pill ok">🌐 Đang công khai</span> mã <strong>{st.code}</strong> · bản {st.version} · {new Date(st.published_at).toLocaleDateString('vi-VN')}</p>
           <div className="btnrow">
             <button className="secondary" disabled={busy || !online} onClick={() => publish(true)}>Cập nhật bản công khai</button>
-            <button className="secondary" disabled={busy || !online} onClick={() => { if (window.confirm('Ngừng công khai vụ này? Trang truy xuất sẽ không còn hiển thị.')) void run('unpublish_cycle'); }}>Ngừng công khai</button>
+            <button className="secondary" disabled={busy || !online} onClick={() => { if (window.confirm('Ngừng công khai vụ này? Trang truy xuất sẽ không còn hiển thị, kể cả khi quét mã QR đã in. Công khai lại thì mã cũ dùng được như trước.')) void run('unpublish_cycle'); }}>Ngừng công khai</button>
           </div>
         </>
       ) : (
