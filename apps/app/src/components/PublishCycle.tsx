@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 interface PubStatus { code: string; is_visible: boolean; hidden_by_admin: boolean; published_at: string; version: number }
 
 /** Lời xác nhận trước khi công khai lần đầu (dùng chung với màn mã QR vụ) */
-export const PUBLISH_CONFIRM = 'CÔNG KHAI vụ này lên website?\n\nThông tin sẽ hiện cho mọi người: tên vụ, sản phẩm, phân khu và vị trí, ngày bắt đầu/kết thúc, phân - thuốc - vật tư đã dùng, giấy phép còn hạn của cơ sở.\n\nKHÔNG công khai: chi phí, doanh thu, nhật ký chi tiết, tiền công.\n\nBạn có thể ngừng công khai bất cứ lúc nào.';
+export const PUBLISH_CONFIRM = 'CÔNG KHAI vụ này lên website?\n\nThông tin sẽ hiện cho mọi người: tên vụ, sản phẩm, phân khu và vị trí, ngày bắt đầu/kết thúc, phân - thuốc - vật tư đã dùng, mã lô và ngày thu hoạch kèm tình trạng cách ly thuốc (kể cả lô thu khi chưa hết cách ly), giấy phép còn hạn của cơ sở.\n\nKHÔNG công khai: chi phí, doanh thu, nhật ký chi tiết, tiền công.\n\nBạn có thể ngừng công khai bất cứ lúc nào.';
 
 /**
  * Công khai vụ lên website (D53): CHỈ chủ cơ sở bấm, sau khi đọc rõ thông tin nào sẽ hiện công khai. Không bao giờ tự công khai.
