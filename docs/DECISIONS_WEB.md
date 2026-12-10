@@ -27,3 +27,6 @@ Gồm D57–D73 và giả định A44–A48. Quyết định chung: `DECISIONS_C
 
 - **A44** Hình ảnh hồ sơ lưu nén trong cột (như A33), tối đa 6 ảnh cơ sở và 4 ảnh mỗi sản phẩm. **A45** Chứng chỉ của cơ sở luôn là "tự khai báo" cho tới khi kiểm duyệt viên nâng mức. **A46** Đổi bất kỳ thông tin liên hệ nào thì xác nhận của chủ bị xóa, phải xác nhận lại.
 - **A47** Mã QR của vụ có thêm dòng "Xem trên website" khi đặt `VITE_PUBLIC_SITE_URL` (địa chỉ website) lúc build app; chưa đặt thì QR như cũ. **A48** Cơ sở dùng gói có ưu tiên được gắn nhãn "Ưu tiên" trên website cho minh bạch.
+
+### Trang truy xuất hiện lô thu hoạch và thời gian cách ly (migration 0240, duyệt 10/12/2026)
+Bản công khai thêm danh sách lô: **mã lô, ngày thu, tình trạng cách ly** (đủ ngày / thu khi chưa hết cách ly / không ghi nhận thuốc cần cách ly). Lô thu sớm vẫn hiện cảnh báo. Không công khai sản lượng, khách mua, giá, lý do nội bộ. Bản đã công khai từ trước chỉ có sau khi chủ cơ sở bấm "Cập nhật bản công khai".
