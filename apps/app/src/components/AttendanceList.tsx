@@ -22,6 +22,8 @@ const STATUS_OPTIONS: { id: AttStatusFilter; label: string }[] = [
   { id: 'rejected', label: 'Đã từ chối' },
 ];
 
+const anyDay = (s: AttStatusFilter) => s === 'pending' || s === 'open';
+
 export interface ListPreset { status: AttStatusFilter; range: 'prev' | 'today' | 'month' | 'all' | 'stale'; stamp: number; expected?: number }
 
 /**
@@ -33,13 +35,13 @@ export function AttendanceList({ orgId, isAdmin, isOwner, meId, workers, online,
   /** Báo cho khung ngoài biết đang ở chế độ tập trung (bấm Xem ở Cần xử lý) để ẩn khung Cần xử lý */
   onFocusChange?: (focused: boolean) => void; onChanged: () => void;
 }) {
-  // Mặc định: hôm nay, trạng thái Chờ xác nhận (việc chủ/quản lý cần làm nhất)
+  // Mặc định: Chờ xác nhận của MỌI NGÀY (Từ ngày để trống), để công tồn từ hôm trước không bị khuất
   const [range, setRange] = useState<'custom' | 'all' | 'stale'>('custom')   // 'all' và 'stale' chỉ đến từ nút Xem ở khung Cần xử lý; 'custom' = Từ ngày – Đến ngày
   const [status, setStatus] = useState<AttStatusFilter>('pending');
-  const [dFrom, setDFrom] = useState(todayLocal());
+  const [dFrom, setDFrom] = useState('');
   const [dTo, setDTo] = useState(todayLocal());
   // giá trị đang chọn trong bộ lọc; chỉ áp dụng khi bấm Tìm
-  const [fromIn, setFromIn] = useState(todayLocal());
+  const [fromIn, setFromIn] = useState('');
   const [toIn, setToIn] = useState(todayLocal());
   const [statusIn, setStatusIn] = useState<AttStatusFilter>('pending');
   const appliedQ = '';
@@ -77,8 +79,9 @@ export function AttendanceList({ orgId, isAdmin, isOwner, meId, workers, online,
 
   const today = todayLocal();
   // 'all': mọi ngày (công chờ xác nhận ở Cần xử lý đếm cả những ngày cũ); 'stale': mọi ngày trước hôm nay (ca quên ra ca); 'custom': Từ ngày – Đến ngày người dùng chọn
-  const from = range === 'custom' ? (dFrom || today) : '2000-01-01';
   const to = range === 'stale' ? addDays(today, -1) : range === 'custom' ? (dTo || today) : today;
+  // Để trống Từ ngày = mọi ngày (chỉ công chờ xác nhận / ca đang mở; trạng thái khác máy chủ giới hạn 92 ngày)
+  const from = range === 'custom' && dFrom ? dFrom : range !== 'custom' || anyDay(status) ? '2000-01-01' : addDays(to, -90);
 
   const load = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -144,7 +147,7 @@ export function AttendanceList({ orgId, isAdmin, isOwner, meId, workers, online,
     <>
       {focused ? (
         <div className="card">
-          <button type="button" className="link" onClick={() => { setRange('custom'); setDFrom(todayLocal()); setDTo(todayLocal()); setFromIn(todayLocal()); setToIn(todayLocal()); setStatus('pending'); setStatusIn('pending'); setPage(0); }}>‹ Quay lại bảng công</button>
+          <button type="button" className="link" onClick={() => { setRange('custom'); setDFrom(''); setDTo(todayLocal()); setFromIn(''); setToIn(todayLocal()); setStatus('pending'); setStatusIn('pending'); setPage(0); }}>‹ Quay lại bảng công</button>
           <h2 ref={headRef}>{range === 'all' ? 'Công chờ xác nhận' : 'Ca quên ra ca'}{data ? ` (${total})` : ''}</h2>
           <p className="muted">{range === 'all' ? 'Mọi công đã ra ca nhưng chưa được xác nhận, của tất cả các ngày.' : 'Các ca đã mở từ những ngày trước mà chưa ra ca.'}</p>
           {range === 'stale' && canCloseAll && total > 0 && (
@@ -159,7 +162,7 @@ export function AttendanceList({ orgId, isAdmin, isOwner, meId, workers, online,
         <>
           <div className="filters att-filters">
             <div className="pair">
-              <label>Từ ngày<input type="date" value={fromIn} max={toIn || today} onChange={(e) => setFromIn(e.target.value)} /></label>
+              <label>Từ ngày{anyDay(statusIn) && !fromIn ? ' (mọi ngày)' : ''}<input type="date" value={fromIn} max={toIn || today} onChange={(e) => setFromIn(e.target.value)} /></label>
               <label>Đến ngày<input type="date" value={toIn} min={fromIn} max={today} onChange={(e) => setToIn(e.target.value)} /></label>
             </div>
             <div className="searchrow">
@@ -169,8 +172,8 @@ export function AttendanceList({ orgId, isAdmin, isOwner, meId, workers, online,
                 </select>
               </label>
               <button type="button" className="secondary" onClick={() => {
-                if (!fromIn || !toIn) { setError('Hãy chọn từ ngày và đến ngày.'); return; }
-                if (toIn < fromIn) { setError('Đến ngày không được trước từ ngày.'); return; }
+                if (!toIn || (!fromIn && !anyDay(statusIn))) { setError('Hãy chọn từ ngày và đến ngày.'); return; }
+                if (fromIn && toIn < fromIn) { setError('Đến ngày không được trước từ ngày.'); return; }
                 setError(null); setDFrom(fromIn); setDTo(toIn); setStatus(statusIn); setPage(0);
               }}>Tìm</button>
             </div>

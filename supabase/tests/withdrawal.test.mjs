@@ -56,7 +56,7 @@ test('thu hoạch trong thời gian cách ly phải ghi lý do; ngoài thời gi
   await c.db.query(`update harvest_records set voided_at=now(), void_reason='nhầm' where id=$1`, [id('d', 2)]);
 });
 
-test('bán trong thời gian cách ly: ghi trực tiếp và qua record_sale đều cần lý do; đơn website được miễn', async () => {
+test('bán trong thời gian cách ly: ghi trực tiếp và qua record_sale đều cần lý do', async () => {
   const c = await setup();
   await c.issue(2, '2026-10-20');
   const sale = (date, reason, n) => asUser(c.db, c.owner, `insert into sales_records (id,organization_id,cycle_id,sold_date,quantity,amount,withdrawal_reason) values ($1,$2,$3,$4::date,10,100000,$5)`, [id('c', n), c.org, CYC, date, reason]);

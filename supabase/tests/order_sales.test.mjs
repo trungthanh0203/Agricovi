@@ -112,3 +112,26 @@ test('một đơn nhiều vụ: ghi được nhiều lần bán, mỗi lần m�
   const ctx = (await asUser(c.db, c.owner, `select app_order_context($1) j`, [oid])).rows[0].j;
   assert.equal(ctx.sales.length, 2);
 });
+
+test('còn trong thời gian cách ly: ghi doanh thu từ đơn phải có lý do (0238)', async () => {
+  const c = await setup();
+  const oid = await order(c, 1);
+  const unit = (await c.db.query(`select id from units_of_measure limit 1`)).rows[0].id;
+  const mat = (await c.db.query(`insert into materials (organization_id,name,base_unit_id,withdrawal_days) values ($1,'Radiant 60SC',$2,7) returning id`, [c.org, unit])).rows[0].id;
+  const loc = (await c.db.query(`insert into inventory_locations (organization_id,name) values ($1,'Kho') returning id`, [c.org])).rows[0].id;
+  await c.db.query(`insert into inventory_transactions (id,organization_id,location_id,material_id,txn_type,quantity_delta,txn_date) values ($1,$2,$3,$4,'receipt',10,vn_today())`, [id('a', 1), c.org, loc, mat]);
+  await c.db.query(`insert into inventory_transactions (id,organization_id,location_id,material_id,txn_type,quantity_delta,txn_date,cycle_id) values ($1,$2,$3,$4,'issue',-1,vn_today(),$5)`, [id('a', 2), c.org, loc, mat, CYC]);
+  await expectError(sell(c, c.owner, oid, id('9', 1)), /WITHDRAWAL_REASON/);
+  await asUser(c.db, c.owner, `select * from record_order_sale($1,$2,$3,$4,vn_today(),90,3600000,null,$5,'DH',null,0,'cash',$6)`, [oid, id('9', 1), c.org, CYC, id('7', 1), 'Hàng thu trước khi phun']);
+  assert.equal((await c.db.query(`select withdrawal_reason r from sales_records where id=$1`, [id('9', 1)])).rows[0].r, 'Hàng thu trước khi phun');
+});
+
+test('mã QR vụ ghi diện tích của vụ, chưa khai thì lấy diện tích ô (0238)', async () => {
+  const c = await setup();
+  await c.db.query(`update production_areas set area_size = 1000, area_unit = 'm2' where id = $1`, [AREA]);
+  const trace = async () => (await asUser(c.db, c.owner, `select get_cycle_trace($1) j`, [CYC])).rows[0].j;
+  assert.equal(Number((await trace()).area_size), 1000);
+  await c.db.query(`update production_cycles set planted_area_m2 = 300 where id = $1`, [CYC]);
+  const t = await trace();
+  assert.deepEqual([Number(t.area_size), t.area_unit], [300, 'm2']);
+});

@@ -210,7 +210,11 @@ export interface TxnHistoryRow {
 }
 
 /** Bộ lọc xem giao dịch kho (tất cả không bắt buộc) */
-export interface TxnFilter { materialId?: string; locationId?: string; txnType?: string; from?: string; to?: string; limit?: number }
+export interface TxnFilter {
+  materialId?: string; locationId?: string; txnType?: string; from?: string; to?: string; limit?: number;
+  /** Xếp theo NGÀY giao dịch (sổ kho tính tồn lùi cần thứ tự này); mặc định xếp theo thứ tự ghi */
+  byDate?: boolean;
+}
 
 /** Giao dịch kho mới nhất trước (theo thứ tự ghi), có lọc theo vật tư, kho, loại, khoảng ngày. Cần mạng. */
 export async function fetchTransactions(orgId: string, f: TxnFilter = {}): Promise<TxnHistoryRow[]> {
@@ -221,6 +225,7 @@ export async function fetchTransactions(orgId: string, f: TxnFilter = {}): Promi
     if (f.txnType) b = b.eq('txn_type', f.txnType);
     if (f.from) b = b.gte('txn_date', f.from);
     if (f.to) b = b.lte('txn_date', f.to);
+    if (f.byDate) b = b.order('txn_date', { ascending: false });
     return b.order('created_at', { ascending: false }).limit(f.limit ?? 200);
   };
   const base = 'id, location_id, material_id, txn_type, quantity_delta, unit_cost, txn_date, reason, activity_log_id, author_name, author_roles, created_at, purchase_bills(invoice_no, partners(name))';
@@ -228,7 +233,10 @@ export async function fetchTransactions(orgId: string, f: TxnFilter = {}): Promi
   if (error && /relationship|column|schema cache/i.test(error.message ?? '')) ({ data, error } = await q(`${base}, material_lots(lot_no, expiry_date)`)); // chưa db push 0101
   if (error && /relationship|column|schema cache/i.test(error.message ?? '')) ({ data, error } = await q(base)); // CSDL chưa có bảng lô
   if (error) throw error;
-  return ((data ?? []) as unknown as TxnHistoryRow[]).map((r) => ({ ...r, quantity_delta: Number(r.quantity_delta) }));
+  const rows = ((data ?? []) as unknown as TxnHistoryRow[]).map((r) => ({ ...r, quantity_delta: Number(r.quantity_delta) }));
+  // cùng ngày, cùng lúc ghi (nhập hàng loạt): coi như nhập trước, xuất sau để tồn giữa chừng không âm giả
+  if (f.byDate) rows.sort((a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at) || a.quantity_delta - b.quantity_delta);
+  return rows;
 }
 
 export const fetchRecentTransactions = (orgId: string, limit = 30) => fetchTransactions(orgId, { limit });

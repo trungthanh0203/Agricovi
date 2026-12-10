@@ -109,13 +109,12 @@ export function buildDossier(i: DossierInput): Dossier {
     headers: ['Tên', 'Nơi cấp', 'Số', 'Ngày cấp', 'Hết hạn'],
     rows: i.licenses.map((l) => [l.name, l.issuer ?? '', l.number ?? '', vnDate(l.issued_date), vnDate(l.expires_date)]),
   });
-  if (geo) {
-    tables.push({
-      id: 'coords', title: '5. Tọa độ các góc của ranh thửa',
-      headers: ['Góc', 'Vĩ độ', 'Kinh độ'],
-      rows: geo.ring.map((p, k) => [String(k + 1), p[0].toFixed(6), p[1].toFixed(6)]),
-    });
-  }
+  // luôn có mục 5 (chưa có ranh thì bảng trống) để số mục không bị nhảy
+  tables.push({
+    id: 'coords', title: '5. Tọa độ các góc của ranh thửa',
+    headers: ['Góc', 'Vĩ độ', 'Kinh độ'],
+    rows: (geo?.ring ?? []).map((p, k) => [String(k + 1), p[0].toFixed(6), p[1].toFixed(6)]),
+  });
   tables.push({
     id: 'harvest', title: '6. Thu hoạch và mã lô',
     headers: ['Ngày thu hoạch', 'Mã lô', 'Khối lượng', 'Hao hụt', 'Loại cỡ', 'Ghi chú'],

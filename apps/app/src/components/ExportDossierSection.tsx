@@ -45,6 +45,7 @@ export function ExportDossierSection() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(today);
   const effFrom = from || cycle?.start_date || today.slice(0, 4) + '-01-01';
+  const badRange = effFrom > to;   // vụ chưa bắt đầu, hoặc chọn ngày ngược
   const [data, setData] = useState<LogbookData | null>(null);
   const [licenses, setLicenses] = useState<LicenseRow[]>([]);
   const [geos, setGeos] = useState<AreaGeo[]>([]);
@@ -54,6 +55,7 @@ export function ExportDossierSection() {
 
   useEffect(() => {
     if (!active || !cycle || !online) return;
+    if (badRange) { setData(null); setLoading(false); return; }
     let live = true;
     setLoading(true); setError(null);
     Promise.all([
@@ -97,6 +99,13 @@ export function ExportDossierSection() {
           <label>Từ ngày<input type="date" value={effFrom} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>Đến ngày<input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
+        {cycle && badRange && (
+          <p className="msg warn" role="status">
+            {!from && cycle.start_date && cycle.start_date > today
+              ? `Vụ này chưa bắt đầu (ngày bắt đầu ${new Date(`${cycle.start_date}T00:00:00`).toLocaleDateString('vi-VN')}) nên chưa lập hồ sơ. Nếu đã có việc chuẩn bị cần đưa vào, hãy chọn lại Từ ngày.`
+              : 'Từ ngày đang sau Đến ngày. Hãy chọn lại khoảng ngày.'}
+          </p>
+        )}
         {dossier && (
           <Collapsible title="Còn thiếu gì trước khi gửi" summary={dossier.gaps.length === 0 ? 'đủ' : `${warns.length} cần bổ sung · ${dossier.gaps.length - warns.length} nhắc thêm`} warn={warns.length > 0}>
             {dossier.gaps.length === 0 && <p className="msg ok">Chưa phát hiện thiếu sót nào trong dữ liệu đã ghi.</p>}

@@ -214,7 +214,7 @@ function detailText(h: TxnHistoryRow, locName: (id: string) => string, withAutho
   ].filter(Boolean).join(' · ');
 }
 
-/** Sổ kho của MỘT vật tư: mọi lần nhập – xuất – điều chỉnh, mới nhất trên cùng, kèm tồn sau mỗi dòng (tính lùi từ tồn hiện tại) */
+/** Sổ kho của MỘT vật tư: mọi lần nhập – xuất – điều chỉnh, ngày mới nhất trên cùng, kèm tồn sau mỗi dòng (tính lùi từ tồn hiện tại) */
 function Ledger({ orgId, materialId, d, onBack }: { orgId: string; materialId: string; d: Data; onBack: () => void }) {
   const [loc, setLoc] = useState('');
   const [rows, setRows] = useState<TxnHistoryRow[] | null>(null);
@@ -225,7 +225,7 @@ function Ledger({ orgId, materialId, d, onBack }: { orgId: string; materialId: s
   useEffect(() => {
     if (!navigator.onLine) { setRows([]); return; }
     setRows(null);
-    fetchTransactions(orgId, { materialId, locationId: loc || undefined, limit: 500 }).then(setRows).catch((e) => setError(friendlyError(e)));
+    fetchTransactions(orgId, { materialId, locationId: loc || undefined, limit: 500, byDate: true }).then(setRows).catch((e) => setError(friendlyError(e)));
   }, [orgId, materialId, loc, d.outbox.length]);
 
   // tồn hiện tại theo máy chủ (không gồm phần chờ gửi) để tính lùi

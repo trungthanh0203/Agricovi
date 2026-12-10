@@ -236,6 +236,8 @@ export interface OrderSaleInput {
   dueDate: string | null;
   collected: number;
   method: 'cash' | 'transfer';
+  /** Lý do vẫn bán khi vụ còn trong thời gian cách ly */
+  withdrawalReason?: string;
 }
 
 /** Ghi lần bán cho đơn (kèm khách, lần thu đầu, liên kết đơn) trong một giao dịch; trả về dòng bán để lưu vào máy */
@@ -244,6 +246,8 @@ export async function recordOrderSale(i: OrderSaleInput): Promise<Record<string,
   return call<Record<string, unknown>>('record_order_sale', {
     p_order: i.orderId, p_sale: i.saleId, p_org: i.orgId, p_cycle: i.cycleId, p_date: i.date, p_qty: i.quantity, p_amount: i.amount,
     p_buyer_note: null, p_partner: i.partnerId, p_invoice: i.invoiceNo.trim() || null, p_due: i.dueDate || null, p_paid: i.collected, p_method: i.method,
+    // chỉ gửi khi có lý do: CSDL chưa cập nhật vẫn ghi được các đơn bình thường
+    ...(i.withdrawalReason ? { p_withdrawal_reason: i.withdrawalReason.trim() } : {}),
   });
 }
 

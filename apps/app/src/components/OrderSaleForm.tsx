@@ -1,4 +1,6 @@
 import { CycleSelect } from './CycleSelect';
+import { WithdrawalNotice } from './WithdrawalNotice';
+import { needleMessage, validReason, withdrawalMessage } from '../lib/withdrawalLogic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { friendlyError } from '../lib/errors';
 import { todayLocal, useOnline } from '../lib/hooks';
@@ -21,6 +23,9 @@ export function OrderSaleForm({ orderId, onClose, onDone }: { orderId: string; o
   const online = useOnline();
   const cyclesAll = useTable('cycles');
   const areasAll = useTable('areas');
+  const withdrawals = useTable('withdrawals');
+  const incidents = useTable('incidents');
+  const [reasons, setReasons] = useState<Record<string, string>>({});   // lý do vẫn bán khi còn cách ly, theo từng vụ
   const [lineArea, setLineArea] = useState<Record<string, string>>({});   // phân khu đã chọn cho từng dòng ('' = chưa chọn)
   const [ctx, setCtx] = useState<OrderContext | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -85,6 +90,8 @@ export function OrderSaleForm({ orderId, onClose, onDone }: { orderId: string; o
   const part = parseNumber(partText);
   const collectedTotal = mode === 'full' ? total : mode === 'none' ? 0 : part === null || Number.isNaN(part) ? 0 : part;
   const owed = Math.max(0, total - collectedTotal);
+  const blocked = (cycleId: string) => withdrawalMessage(withdrawals.find((r) => r.cycle_id === cycleId)?.items, date) !== null || needleMessage(incidents, cycleId) !== null;
+  const lineCycles = [...new Set(lines.map((l) => l.cycleId).filter(Boolean))];
 
   async function submit() {
     setError(null);
@@ -102,6 +109,9 @@ export function OrderSaleForm({ orderId, onClose, onDone }: { orderId: string; o
       g.qty += q;
       g.amount += a;
       groups.set(l.cycleId, g);
+    }
+    for (const cycleId of groups.keys()) {
+      if (blocked(cycleId) && !validReason(reasons[cycleId] ?? '')) return setError(`Vụ ${cycleName(cycleId)} còn trong thời gian cách ly: hãy ghi lý do vẫn bán vào ngày này (ít nhất 3 ký tự), hoặc đổi sang ngày đã hết cách ly.`);
     }
     if (withShip && ctx.shipping_fee > 0) { const first = groups.values().next().value as { qty: number; amount: number }; first.amount += ctx.shipping_fee; }
     if (!Number.isInteger(collectedTotal) || collectedTotal < 0 || collectedTotal > total) return setError('Số tiền đã thu phải là số đồng không âm và không lớn hơn tổng tiền.');
@@ -121,6 +131,7 @@ export function OrderSaleForm({ orderId, onClose, onDone }: { orderId: string; o
         const row = await recordOrderSale({
           orderId, saleId: sid, orgId: ctx.organization_id, cycleId, date, quantity: g.qty, amount: g.amount, partnerId: pid,
           invoiceNo: groups.size > 1 ? `${invoice}-${sold + 1}` : invoice, dueDate: due || null, collected: take, method,
+          withdrawalReason: blocked(cycleId) ? reasons[cycleId] : undefined,
         });
         await putLocal('sales_records', row);
         sold++;
@@ -178,6 +189,12 @@ export function OrderSaleForm({ orderId, onClose, onDone }: { orderId: string; o
               <label>Số tiền (đ)<input value={l.amount} inputMode="numeric" onChange={(e) => setLines((s) => s.map((x) => (x.itemId === l.itemId ? { ...x, amount: e.target.value } : x)))} /></label>
             </div>
             {!l.cycleId && <small className="warn">Không suy ra được vụ từ sản phẩm niêm yết, hãy chọn vụ đã sản xuất hàng này.</small>}
+          </div>
+        ))}
+        {lineCycles.filter(blocked).map((id) => (
+          <div key={id}>
+            <strong>{cycleName(id)}</strong>
+            <WithdrawalNotice cycleId={id} date={date} reason={reasons[id] ?? ''} onReason={(v) => setReasons((m) => ({ ...m, [id]: v }))} />
           </div>
         ))}
         {ctx.shipping_fee > 0 && (
