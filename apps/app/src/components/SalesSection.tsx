@@ -1,4 +1,7 @@
 import { CycleSelect } from './CycleSelect';
+import { LotTrace } from './LotTrace';
+import { SaleLotFields } from './SaleLotFields';
+import { fetchLotOptions, fetchSaleLots, setSaleLots, type LotOptions, type SaleLot } from '../lib/saleLots';
 import { AreaFilterField, AreaPickField, useAreaFilter, useAreaPick } from './AreaPick';
 import { exportFinanceCsv, useFinanceTotals, type ExpenseTotals, type SaleTotals } from '../lib/financeTotals';
 import { LoadOlder, useShowMore } from './ShowMore';
@@ -39,7 +42,7 @@ export function SalesSection() {
   const areas = useTable('areas');
   const { cropTypes } = useCatalog();
 
-  const [mode, setMode] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string }>({ kind: 'list' });
+  const [mode, setMode] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string } | { kind: 'trace' }>({ kind: 'list' });
   const [cycleFilter, setCycleFilter] = useState('');
   const [showVoided, setShowVoided] = useState(false);
   const [custFilter, setCustFilter] = useState('');
@@ -92,6 +95,16 @@ export function SalesSection() {
   const [lstats, setLstats] = useState<Map<string, CycleStat>>(new Map());
   const shownCycleIds = useMemo(() => [...new Set(listShown.filter((s) => !s.voided_at).map((s) => s.cycle_id))].slice(0, 60), [listShown]);
 
+  // lô đã gắn của các lần bán đang hiện
+  const [saleLots, setLots] = useState<SaleLot[]>([]);
+  const shownSaleIds = listShown.map((s) => s.id).slice(0, 100).join(',');
+  useEffect(() => {
+    if (!online || mode.kind !== 'list' || !shownSaleIds) return;
+    let live = true;
+    fetchSaleLots(shownSaleIds.split(',')).then((r) => { if (live) setLots(r); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [shownSaleIds, online, mode.kind]);
+
   async function confirmVoid(id: string) {
     if (reason.trim().length < 3) return setMsg('Hãy ghi lý do hủy (ít nhất 3 ký tự).');
     try {
@@ -105,6 +118,8 @@ export function SalesSection() {
   }
 
   if (!active) return null;
+
+  if (mode.kind === 'trace') return <LotTrace orgId={active.id} onClose={() => setMode({ kind: 'list' })} />;
 
   if (mode.kind !== 'list') {
     return (
@@ -125,6 +140,7 @@ export function SalesSection() {
       ) : (
         <p className="muted">Bạn chỉ được xem doanh thu. Chủ cơ sở cấp quyền nhập liệu cho từng người.</p>
       )}
+      <button type="button" className="secondary" disabled={!online} onClick={() => setMode({ kind: 'trace' })}>Tra lô: lô nào đã bán cho ai</button>
       {canWrite && ownCycles.length === 0 && <p className="msg warn">Chưa có vụ nào. Hãy tạo vụ ở màn hình Sản xuất trước.</p>}
 
       <Collapsible inline defaultOpen={af.pending} title="Bộ lọc" summary={`${af.pending ? 'Chưa chọn phân khu · ' : ''}${cycleFilter ? cycleLabel(cycleFilter) : 'Tất cả vụ'}${custFilter ? ` · khách ${customersInSales.find((c) => c[0] === custFilter)?.[1] ?? ''}` : ''}${showVoided ? ' · cả khoản đã hủy' : ''}`}>
@@ -168,6 +184,9 @@ export function SalesSection() {
           </div>
           <p>{formatQty(s.quantity)} kg{s.quantity > 0 ? ` · ${formatMoney(Math.round(s.amount / s.quantity))}/kg` : ''}</p>
           <p className="muted">{cycleLabel(s.cycle_id)}</p>
+          {saleLots.some((l) => l.sale_id === s.id) && (
+            <p className="muted">Lô: {saleLots.filter((l) => l.sale_id === s.id).map((l) => `${l.lot_code ?? 'chưa có mã'} (${formatQty(l.quantity)} kg)`).join(', ')}</p>
+          )}
           {(() => {
             const h = !s.voided_at && s.quantity > 0 ? saleCostHint(lstats.get(s.cycle_id)) : null;
             if (!h) return null;
@@ -243,6 +262,7 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
   const [amount, setAmount] = useState(editing ? String(editing.amount) : '');
   const [buyer, setBuyer] = useState(editing?.buyer_note ?? '');
   const [wReason, setWReason] = useState('');
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   // Khách hàng và công nợ phải thu (G2-4): chỉ khi ghi lần bán mới
   const { active } = useOrgs();
   const orgId = active?.id;
@@ -262,13 +282,43 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
   useEffect(() => { void reloadCustomers(); }, [reloadCustomers]);
   const [error, setError] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
 
   const effCycle = editing ? editing.cycle_id : cycleId || (ordered.find((c) => c.id === remembered)?.id ?? ordered[0]?.id ?? '');
   const q = parseNumber(qty);
   const a = parseNumber(amount);
   const inWithdrawal = useWithdrawalBlocked(effCycle, date);
+  // lô thu hoạch của vụ (cần mạng; không lấy được thì form bán vẫn dùng bình thường)
+  const [lotOpts, setLotOpts] = useState<LotOptions | null>(null);
+  const [lotValues, setLotValues] = useState<Record<string, string>>({});
+  const [prevLots, setPrevLots] = useState<SaleLot[]>([]);
+  const [overReason, setOverReason] = useState('');
+  const [lotWarn, setLotWarn] = useState<string | null>(null);
+  const editingId = editing?.id ?? null;
+  useEffect(() => {
+    setLotOpts(null); setLotValues({}); setPrevLots([]); setOverReason('');
+    if (!effCycle || !navigator.onLine) return;
+    let live = true;
+    Promise.all([fetchLotOptions(effCycle, editingId), fetchSaleLots(editingId ? [editingId] : [])])
+      .then(([o, mine]) => {
+        if (!live) return;
+        setLotOpts(o); setPrevLots(mine);
+        setLotValues(Object.fromEntries(mine.map((l) => [l.harvest_id, String(l.quantity).replace('.', ',')])));
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [effCycle, editingId, draftId]); // không theo trạng thái mạng: mạng chập chờn không xóa số đang nhập
+  const picked = Object.entries(lotValues).filter(([, v]) => v.trim() !== '').map(([harvest_id, v]) => ({ harvest_id, quantity: parseNumber(v) ?? NaN }));
+  const overLot = lotOpts?.lots.find((l) => (picked.find((p) => p.harvest_id === l.harvest_id)?.quantity ?? 0) > l.net - l.used + 0.001);
+  const overCycle = lotOpts !== null && lotOpts.harvested > 0 && q !== null && q > 0 && lotOpts.sold + q > lotOpts.harvested + 0.001;
+  const isOver = Boolean(overLot) || overCycle;
+
+  /** Lưu lô sau khi khoản bán đã lưu; trả về lời nhắc nếu không gắn được */
+  async function saveLots(saleId: string): Promise<string | null> {
+    if (!lotOpts || (picked.length === 0 && prevLots.length === 0 && !isOver)) return null;
+    try { await setSaleLots(saleId, picked, prevLots.map((l) => l.id), isOver ? overReason : ''); return null; }
+    catch (err) { return friendlyError(err); }
+  }
   const perKg = q && q > 0 && a !== null && !Number.isNaN(a) ? Math.round(a / q) : null;
   const [fstats, setFstats] = useState<CycleStat | undefined>();
   const hint = saleCostHint(fstats?.cycle_id === effCycle ? fstats : undefined);
@@ -282,11 +332,17 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
     const cycle = allCycles.find((c) => c.id === effCycle);
     if (!cycle) return setError('Hãy chọn vụ.');
     if (inWithdrawal && !editing && !validReason(wReason)) return setError('Vụ còn trong thời gian cách ly: hãy ghi lý do vẫn bán vào ngày này (ít nhất 3 ký tự), hoặc đổi sang ngày đã hết cách ly.');
+    if (picked.some((p) => Number.isNaN(p.quantity) || p.quantity <= 0)) return setError('Số kg lấy từ mỗi lô phải là số lớn hơn 0 (không lấy thì để trống).');
+    if (picked.reduce((s, p) => s + p.quantity, 0) > q! + 0.001) return setError('Tổng số kg lấy từ các lô đang lớn hơn số kg bán.');
+    if (isOver && !validReason(overReason)) return setError('Đang bán nhiều hơn số đã thu hoạch: hãy ghi lý do (ít nhất 3 ký tự), hoặc kiểm tra lại số kg.');
     setError(null);
+    setLotWarn(null);
     setBusy(true);
     try {
       if (editing) {
         await editSale(editing.id, { date, quantity: q!, amount: a!, buyerNote: buyer });
+        const bad = await saveLots(editing.id);
+        if (bad) { setError(`Đã lưu khoản bán nhưng chưa gắn được lô: ${bad}`); return; }
         onClose();
         return;
       }
@@ -302,11 +358,14 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
         if (badCredit) { setError(badCredit); return; }
         const row = await recordSaleWithCustomer(credit);
         await putLocal('sales_records', row);
+        setLotWarn(await saveLots(draftId));
         setSaved({ customer: partName, amount: a!, collected, due: due || null });
         setSavedId(draftId);
         return;
       }
-      setSavedId(await recordSale({ id: draftId, cycle, date, quantity: q!, amount: a!, buyerNote: buyer, userId, withdrawalReason: inWithdrawal ? wReason : undefined }));
+      const newId = await recordSale({ id: draftId, cycle, date, quantity: q!, amount: a!, buyerNote: buyer, userId, withdrawalReason: inWithdrawal ? wReason : undefined });
+      setLotWarn(await saveLots(newId));
+      setSavedId(newId);
     } catch (err) {
       setError(friendlyError(err));
     } finally {
@@ -326,6 +385,7 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
     setDue('');
     setSaved(null);
     setWReason('');
+    setLotWarn(null);
     setError(null);
   }
 
@@ -334,6 +394,7 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
       <section>
         <h1>Đã ghi bán hàng</h1>
         <p className="msg ok" role="status">Đã lưu lên máy chủ.</p>
+        {lotWarn && <p className="msg warn" role="alert">Chưa gắn được lô: {lotWarn} Hãy bấm Sửa ở khoản bán để chọn lại lô.</p>}
         {saved && (saved.amount - saved.collected > 0
           ? <p className="msg warn" role="status">{saved.customer} còn nợ {formatMoney(saved.amount - saved.collected)}{saved.due ? `, hạn thu ${fmtDate(saved.due)}` : ''}. Xem ở Báo cáo → Công nợ → Phải thu.</p>
           : <p className="msg ok" role="status">{saved.customer} đã thanh toán đủ.</p>)}
@@ -367,6 +428,18 @@ function SaleForm({ cycles, cycleLabel, editing, userId, onClose }: {
           Số lượng bán (kg)
           <input value={qty} inputMode="decimal" onChange={(e) => setQty(e.target.value)} />
         </label>
+        {lotOpts && <SaleLotFields options={lotOpts} values={lotValues} onChange={setLotValues} quantity={q !== null && !Number.isNaN(q) ? q : null} />}
+        {isOver && lotOpts && (
+          <div className="msg warn" role="status">
+            <p style={{ margin: 0 }}>
+              {overLot
+                ? `Lô ${overLot.lot_code ?? ''} chỉ còn ${formatQty(Math.max(0, overLot.net - overLot.used))} kg.`
+                : `Vụ này đã thu ${formatQty(lotOpts.harvested)} kg, đã bán ${formatQty(lotOpts.sold)} kg: bán thêm ${formatQty(q!)} kg là vượt số đã thu.`}
+              {' '}Có thể còn thiếu phiếu thu hoạch.
+            </p>
+            <label>Lý do vẫn ghi (bắt buộc)<input value={overReason} maxLength={300} onChange={(e) => setOverReason(e.target.value)} placeholder="Ví dụ: cân lại được nhiều hơn" /></label>
+          </div>
+        )}
         <label>
           Số tiền thu được (đồng)
           <input value={amount} inputMode="numeric" onChange={(e) => setAmount(e.target.value)} />
