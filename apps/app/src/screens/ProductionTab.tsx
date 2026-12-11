@@ -329,6 +329,19 @@ function CyclesPanel({ onCreateCycle, onOpenCycle, onLog, onHistory, onGo, canOp
               </>
             )}
             {hasAnyStat(statById.get(c.id)) && <CycleStatsStrip s={statById.get(c.id)!} countUnit={cycleCountUnit(c, cropTypes)} areaLabel={infoLabels(cropTypes.find((t) => t.id === c.crop_type_id)?.kind).area}
+              report={{
+                fileName: `thong-ke-${cycleCode(c.id)}-${today}.csv`,
+                info: [
+                  ['Cơ sở', active.name],
+                  ['Vụ', cycleTitle(c, cropName(c.crop_type_id))],
+                  ['Mã vụ', cycleCode(c.id)],
+                  ['Sản phẩm', cropName(c.crop_type_id)],
+                  ['Khu', areaPath(c.area_id, areas) || '—'],
+                  ['Trạng thái', CYCLE_STATUS_LABEL_VI[c.status]],
+                  ['Ngày bắt đầu', c.start_date ? new Date(c.start_date).toLocaleDateString('vi-VN') : '—'],
+                  ['Ngày xuất báo cáo', fmtDate(today)],
+                ],
+              }}
               canOpen={canOpenStat} onOpen={(section) => {
                 const st = statById.get(c.id)!;
                 onOpenStat({ section, cycleId: c.id, cost: st.cost_total === null ? undefined : { total: st.cost_total, material: st.cost_material, labor: st.cost_labor, other: st.cost_other } });
