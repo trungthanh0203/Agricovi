@@ -1,3 +1,4 @@
+import { LogPhotoStrip } from '../components/LogPhotos';
 import { useEffect, useState } from 'react';
 import { addDays, diffDays, fmtDate } from '../lib/dates';
 import { friendlyError } from '../lib/errors';
@@ -41,6 +42,7 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
   const incidentActions = useTable('incidentActions');
   const online = useOnline();
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [todoSlot, setTodoSlot] = useState<HTMLDivElement | null>(null); // chỗ đầu trang cho khối "Tôi cần làm"
   const { workTypes, cropTypes } = useCatalog();
   // Hạn dùng gói (chỉ chủ cơ sở xem được), hiện cạnh ngày ở đầu Trang chủ
   const [planEnd, setPlanEnd] = useState<{ text: string; expired: boolean } | null>(null);
@@ -86,6 +88,8 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
           </small>
         </div>
       </div>
+
+      <div ref={setTodoSlot} />
 
       <HomeLinks org={active} onGo={onGo} />
 
@@ -153,6 +157,7 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
               {c ? `${cycleTitle(c, cropTypes.find((t) => t.id === c.crop_type_id)?.name ?? '')} · ${areaName(c.area_id, areas)}` : ''}
               {l.note ? ` — ${l.note}` : ''}
             </p>
+            <LogPhotoStrip data={l.data} />
             <SyncBadge sync={sync.get(l.id)} />
           </div>
         );
@@ -189,7 +194,7 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
       <HrReminders onGo={onGo} />
       <LossAlerts cycleIds={mineIds} onOpenCycle={onOpenCycle} />
       <CycleProgressList cycleIds={mineIds} onOpenCycle={onOpenCycle} />
-      <HomeStats cycleIds={mineIds} onGo={onGo} />
+      <HomeStats cycleIds={mineIds} onGo={onGo} todoSlot={todoSlot} />
 
     </section>
   );

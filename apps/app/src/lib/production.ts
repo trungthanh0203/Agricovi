@@ -10,7 +10,8 @@ import { syncMilestonesDown } from './milestones';
 import { syncIncidentsDown, syncWithdrawalsDown } from './incidents';
 import { toLocalInput } from './hooks';
 import { syncInventoryDown } from './inventory';
-import { enqueue, flushOutbox } from './outbox';
+import { enqueue, flushOutbox, PHOTO_UPLOAD } from './outbox';
+import type { LogPhoto } from './logPhotos';
 import { insertAndCache, requireOnline, updateAndCache } from './serverWrite';
 import { supabase } from './supabase';
 
@@ -641,7 +642,7 @@ export async function logActivity(l: NewLog): Promise<string> {
  * Ghi CHUNG một việc cho nhiều vụ cùng ô (hoặc một vụ): mỗi vụ một nhật ký riêng (kèm vật tư đã chia của vụ đó), tất cả lưu trên thiết bị trong
  * MỘT giao dịch cục bộ (cùng có hoặc cùng không) rồi gửi lần lượt; dùng được khi mất mạng (D24).
  */
-export async function logActivities(list: NewLog[]): Promise<string[]> {
+export async function logActivities(list: NewLog[], photos: LogPhoto[] = []): Promise<string[]> {
   const source = navigator.onLine ? 'online' : 'offline';
   const ids = list.map(() => crypto.randomUUID());
   await db.transaction('rw', db.logs, db.outbox, async () => {
@@ -680,6 +681,8 @@ export async function logActivities(list: NewLog[]): Promise<string[]> {
         });
       }
     }
+    // ảnh gửi sau cùng (mạng yếu thì nhật ký và kho vẫn đi trước); ghi chung nhiều vụ thì mỗi ảnh chỉ gửi một lần
+    for (const p of photos) await enqueue(PHOTO_UPLOAD, { id: crypto.randomUUID(), activity_log_id: ids[0], ref: p.ref, full: p.full, thumb: p.thumb });
   });
   void flushOutbox();
   return ids;

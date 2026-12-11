@@ -1,6 +1,7 @@
 import type { OutboxItem, SyncState } from '@agriconnect/shared';
 import { db as defaultDb, type LocalDb } from './db';
 import { supabase } from './supabase';
+import { uploadLogPhoto, type LogPhoto } from './logPhotos';
 
 /**
  * Hàng đợi gửi (outbox) - v1.1 mục 8, FR-SYNC-001..006.
@@ -21,10 +22,14 @@ export interface SyncClient {
   };
 }
 
+/** Mục hàng đợi gửi ảnh ghi việc (không phải bảng): payload { id, activity_log_id, ref, full, thumb } */
+export const PHOTO_UPLOAD = 'photo_upload';
+
 export interface OutboxDeps {
   db: LocalDb;
   client: () => SyncClient | null;
   online: () => boolean;
+  uploadPhoto?: (payload: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }>;
 }
 
 export function createOutbox(deps: OutboxDeps) {
@@ -86,7 +91,9 @@ export function createOutbox(deps: OutboxDeps) {
       }
 
       await db.outbox.update(item.id, { state: 'syncing', attempts: item.attempts + 1 });
-      const { error } = await client.from(item.table).upsert(item.payload, { onConflict: 'id', ignoreDuplicates: true });
+      const { error } = item.table === PHOTO_UPLOAD
+        ? await (deps.uploadPhoto?.(item.payload) ?? { error: { message: 'Chưa gửi được ảnh.' } })
+        : await client.from(item.table).upsert(item.payload, { onConflict: 'id', ignoreDuplicates: true });
       if (error) {
         failed += 1;
         blocked.add(rid);
@@ -94,6 +101,8 @@ export function createOutbox(deps: OutboxDeps) {
       } else {
         synced += 1;
         await setState(item.id, 'synced');
+        // ảnh đã lên máy chủ thì bỏ dữ liệu ảnh khỏi hàng đợi cho nhẹ máy
+        if (item.table === PHOTO_UPLOAD) await db.outbox.update(item.id, { payload: { id: item.payload.id, activity_log_id: item.payload.activity_log_id, ref: item.payload.ref } });
       }
     }
     return { synced, failed };
@@ -120,6 +129,7 @@ const instance = createOutbox({
   db: defaultDb,
   client: () => supabase as unknown as SyncClient | null,
   online: () => navigator.onLine,
+  uploadPhoto: (p) => uploadLogPhoto(p as unknown as LogPhoto),
 });
 
 export const enqueue = instance.enqueue;

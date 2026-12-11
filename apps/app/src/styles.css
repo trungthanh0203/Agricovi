@@ -1061,3 +1061,10 @@ td.fold-col.has-fold { padding-right: 40px; }
   .drawer { display: none !important; }
   .shell { padding-left: 0 !important; }
 }
+
+/* ảnh ghi việc */
+.log-photos { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.log-photo { display: inline-flex; align-items: flex-start; gap: 2px; }
+button.photo-btn { width: auto; margin: 0; padding: 0; background: none; border: 0; min-height: 0; cursor: pointer; }
+button.photo-btn.full { display: block; width: 100%; margin-top: 8px; }
+img.photo-full { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 10px; }

@@ -1,3 +1,5 @@
+import { LogPhotoPicker } from '../components/LogPhotos';
+import { photoRefs, uploadLogPhoto, type LogPhoto } from '../lib/logPhotos';
 import { useState, type FormEvent } from 'react';
 import { productKindOfArea, useCatalog, useKindWorkTypes } from '../lib/catalog';
 import { useTable } from '../lib/tables';
@@ -27,6 +29,8 @@ export function EditLogScreen({ logId, onClose }: { logId: string; onClose: () =
   const [endWhen, setEndWhen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
+  const [photos, setPhotos] = useState<LogPhoto[] | null>(null);
+  const [saving, setSaving] = useState(false);
 
   if (!log) return <p className="center muted">Đang tải…</p>;
   const workType = workTypes.find((w) => w.id === log.work_type_id);
@@ -37,6 +41,8 @@ export function EditLogScreen({ logId, onClose }: { logId: string; onClose: () =
   const noteV = note ?? log.note ?? '';
   const endV = endWhen ?? (typeof log.data?.ended_at === 'string' ? toLocalInput(new Date(log.data.ended_at)) : '');
 
+  const photosV = photos ?? photoRefs(log.data).map((ref) => ({ ref }));
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!noteV.trim()) return setError('Hãy nhập "Nội dung việc": gõ chữ hoặc bấm Nói để đọc nội dung đã làm.');
@@ -45,12 +51,20 @@ export function EditLogScreen({ logId, onClose }: { logId: string; onClose: () =
     if (endV && new Date(endV).getTime() < new Date(whenV).getTime()) return setError('Thời điểm kết thúc không được trước thời điểm bắt đầu.');
     const data = fieldsToData(schema, valuesV, log!.data);
     if (endV) data.ended_at = new Date(endV).toISOString(); else delete data.ended_at;
+    if (photosV.length) data.photos = photosV.map((p) => p.ref); else delete data.photos;
     setError(null);
+    setSaving(true);
     try {
+      for (const p of photosV.filter((x) => 'full' in x && x.full)) {
+        const up = await uploadLogPhoto(p);
+        if (up.error) throw new Error(up.error.message);
+      }
       await editLog(logId, { performedAt: new Date(whenV).toISOString(), data, note: noteV });
       onClose();
     } catch (err) {
       setError(friendlyError(err));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -73,10 +87,11 @@ export function EditLogScreen({ logId, onClose }: { logId: string; onClose: () =
           <DynamicField key={f.key} def={f} value={valuesV[f.key] ?? ''} onChange={(v) => setValues({ ...valuesV, [f.key]: v })} />
         ))}
         <VoiceNote label="Nội dung việc (bắt buộc)" value={noteV} onChange={setNote} />
+        <LogPhotoPicker value={photosV} onChange={setPhotos} orgId={log.organization_id} />
         {error && <p className="msg error" role="alert">{error}</p>}
         {!online && <p className="msg warn">Đang offline. Sửa nhật ký cần có mạng; hãy kết nối mạng rồi bấm Lưu thay đổi.</p>}
         <div className="btnrow">
-          <button type="submit" className="primary" disabled={!online}>Lưu thay đổi</button>
+          <button type="submit" className="primary" disabled={!online || saving}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
           <button type="button" className="secondary" onClick={onClose}>Hủy</button>
         </div>
       </form>

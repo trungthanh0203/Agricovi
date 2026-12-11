@@ -1,3 +1,5 @@
+import { LogPhotoPicker } from '../components/LogPhotos';
+import type { LogPhoto } from '../lib/logPhotos';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { productKindOfArea, useCatalog, useKindWorkTypes } from '../lib/catalog';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -216,6 +218,8 @@ export function LogActivityScreen({ onClose, preset, onOpenCycle }: { onClose: (
     setUsedOpen(ids.length > 0);
   }, [workTypeId, suggestedKey]);
 
+  const [photos, setPhotos] = useState<LogPhoto[]>([]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!workType || !session || (areaMode ? !siteArea || !active : !cycle)) return;
@@ -260,14 +264,14 @@ Nếu là cùng một việc đã ghi rồi thì không cần ghi lại. Bạn v
       organizationId: active?.id,
       workTypeId: workType.id,
       performedAt: new Date(when).toISOString(),
-      data: groupId ? { ...data, shared_group: groupId } : data,
+      data: { ...data, ...(groupId ? { shared_group: groupId } : {}), ...(photos.length ? { photos: photos.map((p) => p.ref) } : {}) },
       note,
       userId: session.user.id,
       stageId: areaMode ? null : k === 0 ? effStage : autoStageFor(g!.id),
       used: items.length > 0 && active
         ? { organizationId: active.id, locationId: effLocation, items: items.map((it, m) => ({ ...it, quantity: shared ? splits[m]![k]! : it.quantity })).filter((it) => it.quantity > 0) }
         : undefined,
-    })));
+    })), photos);
     const id = ids[0]!;
     setSavedCount(ids.length);
     if (cycle && !areaMode) { try { localStorage.setItem(LAST_CYCLE_KEY, cycle.id); } catch { /* bỏ qua */ } }
@@ -286,6 +290,7 @@ Nếu là cùng một việc đã ghi rồi thì không cần ghi lại. Bạn v
     setWorkTypeId(null);
     setValues({});
     setNote('');
+    setPhotos([]);
     setError(null);
     setWhen(toLocalInput(new Date()));
     setEndWhen('');
@@ -444,6 +449,7 @@ Nếu là cùng một việc đã ghi rồi thì không cần ghi lại. Bạn v
           ))}
 
           <VoiceNote label="Nội dung việc (bắt buộc)" value={note} onChange={setNote} />
+          {active && <LogPhotoPicker value={photos} onChange={setPhotos} orgId={active.id} />}
 
           {canIssue && (
             <fieldset className="roles">

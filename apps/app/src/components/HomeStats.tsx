@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { cachedPeriodSeries, fetchPeriodSeries, type PeriodSeries } from '../lib/periodSeries';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { daysLeft, listLicenses } from '../lib/licenses';
@@ -49,7 +50,7 @@ const fullMoney = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
  * Tính trên dữ liệu đã tải về máy (nhật ký 200 bản ghi gần nhất, thu hoạch/chi/thu 200 bản ghi gần nhất), nên xem được cả khi offline.
  * Phần tiền, thu hoạch, kho chỉ hiện với người có quyền xem mục đó.
  */
-export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (tab: 'production' | 'reports' | 'declare', section?: string) => void }) {
+export function HomeStats({ cycleIds, onGo, todoSlot }: { cycleIds: Set<string>; onGo: (tab: 'production' | 'reports' | 'declare', section?: string) => void; todoSlot: HTMLElement | null }) {
   const { active } = useOrgs();
   const { session } = useAuth();
   const uid = session?.user.id;
@@ -169,7 +170,7 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
 
   return (
     <>
-      {(canConfirmAtt || licSoon + licExpired > 0 || (debt !== null && debt.overdueCount + debt.soonCount > 0) || (recv !== null && recv.overdueCount + recv.soonCount > 0)) && (
+      {todoSlot && (canConfirmAtt || licSoon + licExpired > 0 || (debt !== null && debt.overdueCount + debt.soonCount > 0) || (recv !== null && recv.overdueCount + recv.soonCount > 0)) && createPortal(
         <>
           <h2 className="sect">Tôi cần làm</h2>
           <div className="kpis">
@@ -184,7 +185,8 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
             {licExpired > 0 && <KpiTile label="Giấy phép đã hết hạn" value={String(licExpired)} tone="bad" note={isAdminRole ? 'bấm để xem' : 'báo chủ cơ sở'} onClick={isAdminRole ? () => onGo('declare', 'licenses') : undefined} />}
             {licSoon > 0 && <KpiTile label="Giấy phép sắp hết hạn" value={String(licSoon)} tone="warn" note="trong 30 ngày" onClick={isAdminRole ? () => onGo('declare', 'licenses') : undefined} />}
           </div>
-        </>
+        </>,
+        todoSlot,
       )}
 
       <Suspense fallback={null}><HomePay orgId={active.id} onOpen={() => onGo('reports', 'paybook')} /></Suspense>

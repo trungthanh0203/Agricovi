@@ -1,3 +1,4 @@
+import { LogPhotoStrip } from '../components/LogPhotos';
 import { CycleSelect } from '../components/CycleSelect';
 import { AreaFilterField, useAreaFilter } from '../components/AreaPick';
 import { useMemo, useState } from 'react';
@@ -43,6 +44,7 @@ export function LogsScreen({ onClose, embedded, onClone }: { onClose: () => void
   // bộ lọc giữ lại khi bấm sao chép việc / mở màn khác rồi Quay lại (D225)
   const [cycleId, setCycleId] = useKeptState(`${active?.id}|logs.cycle`, '');
   const [typeId, setTypeId] = useKeptState(`${active?.id}|logs.type`, '');
+  const [person, setPerson] = useKeptState(`${active?.id}|logs.person`, '');
   const [from, setFrom] = useKeptState(`${active?.id}|logs.from`, '');
   const [to, setTo] = useKeptState(`${active?.id}|logs.to`, '');
   const [showVoided, setShowVoided] = useKeptState(`${active?.id}|logs.voided`, false);
@@ -70,6 +72,20 @@ export function LogsScreen({ onClose, embedded, onClone }: { onClose: () => void
     return `${cycleTitle(c, cropTypes.find((t) => t.id === c.crop_type_id)?.name ?? '')} · ${areaName(c.area_id, areas)}`;
   };
 
+  const personKey = (l: LogRow) => l.performed_by ?? l.created_by ?? l.author_name ?? '';
+  // người làm có trong nhật ký đã tải về, để lọc "ai làm gì"
+  const people = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of logs) {
+      if (!(l.cycle_id ? myCycleIds.has(l.cycle_id) : !!l.area_id && myAreaIds.has(l.area_id))) continue;
+      const key = personKey(l);
+      if (!key) continue;
+      if (l.author_name) m.set(key, l.author_name);
+      else if (key === uid && !m.has(key)) m.set(key, 'Bạn');
+    }
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
+  }, [logs, myCycleIds, myAreaIds, uid]);
+
   const filtered = useMemo(() => {
     const fromT = from ? new Date(`${from}T00:00:00`).getTime() : null;
     const toT = to ? new Date(`${to}T23:59:59`).getTime() : null;
@@ -78,13 +94,14 @@ export function LogsScreen({ onClose, embedded, onClone }: { onClose: () => void
       .filter((l) => !af.pending && (l.cycle_id ? af.hasCycle(l.cycle_id) : af.hasArea(l.area_id)))   // chọn phân khu trước (D217)
       .filter((l) => !cycleId || l.cycle_id === cycleId)
       .filter((l) => !typeId || l.work_type_id === typeId)
+      .filter((l) => !person || personKey(l) === person)
       .filter((l) => (showVoided ? true : !l.voided_at))
       .filter((l) => {
         const t = new Date(l.performed_at).getTime();
         return (fromT === null || t >= fromT) && (toT === null || t <= toT);
       })
       .sort((a, b) => b.performed_at.localeCompare(a.performed_at));
-  }, [logs, myCycleIds, myAreaIds, cycleId, typeId, from, to, showVoided, af.pending, af.sel, af.gate]);
+  }, [logs, myCycleIds, myAreaIds, cycleId, typeId, person, from, to, showVoided, af.pending, af.sel, af.gate]);
 
   const visible = filtered.slice(0, limit);
 
@@ -151,6 +168,15 @@ export function LogsScreen({ onClose, embedded, onClone }: { onClose: () => void
             {workTypes.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
         </label>
+        {(people.length > 1 || person) && (
+          <label>
+            Người làm
+            <select value={person} onChange={(e) => { setPerson(e.target.value); setLimit(PAGE); }}>
+              <option value="">Tất cả mọi người</option>
+              {people.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+        )}
         <div className="two">
           <label>Từ ngày<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>Đến ngày<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -184,6 +210,7 @@ export function LogsScreen({ onClose, embedded, onClone }: { onClose: () => void
             {summarize(wtRaw, l.data, active?.id, kindOfLog(l)) && <p>{summarize(wtRaw, l.data, active?.id, kindOfLog(l))}</p>}
             {wtRaw && fieldAlerts(fieldsForKind(wtRaw, active?.id, kindOfLog(l)), l.data).map((a) => <span key={a.key} className="pill warn">⚠ {a.text}</span>)}
             {l.note && <p>{l.note}</p>}
+            <LogPhotoStrip data={l.data} />
             <div className="badges">
               {l.version > 1 && !l.voided_at && <span className="pill">Đã chỉnh sửa</span>}
               {(() => { const g = typeof l.data?.shared_group === 'string' ? l.data.shared_group : null; const n = g ? logs.filter((x) => x.id !== l.id && !x.voided_at && x.data?.shared_group === g).length : 0; return n > 0 ? <span className="pill">Làm chung với {n} vụ khác</span> : null; })()}
