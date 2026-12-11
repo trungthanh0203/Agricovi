@@ -1,5 +1,7 @@
 import { LogPhotoStrip } from '../components/LogPhotos';
 import { MonthPnlCard } from '../components/MonthPnlCard';
+import { MyTasks } from '../components/MyTasks';
+import type { LogPreset } from './CycleDetailScreen';
 import { seesPnl } from '../lib/permissions';
 import { useEffect, useState } from 'react';
 import { addDays, diffDays, fmtDate } from '../lib/dates';
@@ -30,7 +32,7 @@ import { dueActions } from '../lib/incidentsLogic';
 import { areaPath, areaName } from '../lib/areas';
 import { cycleTitle } from '../lib/cycles';
 
-export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: string) => void; onOpenCycle: (id: string) => void }) {
+export function HomeTab({ onGo, onOpenCycle, onLogTask }: { onGo: (tab: TabId, section?: string) => void; onOpenCycle: (id: string) => void; onLogTask: (p: LogPreset) => void }) {
   const { active, fetchUsage } = useOrgs();
   const sync = useRecordSync();
   const { session } = useAuth();
@@ -92,6 +94,8 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
       </div>
 
       <div ref={setTodoSlot} />
+
+      <MyTasks orgId={active.id} cycleIds={mineIds} onLog={onLogTask} />
 
       {active && seesPnl(active.perms) && <MonthPnlCard orgId={active.id} />}
 

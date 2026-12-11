@@ -263,7 +263,7 @@ function Shell() {
         <ErrorBoundary resetKey={`${tab}|${overlay ?? ''}|${subs[tab as keyof typeof subs] ?? ''}`}>
         <Suspense fallback={<Loading />}>
         {overlayEl ? overlayEl : tab === 'home' ? (
-          <HomeTab onGo={goTo} onOpenCycle={(id) => { setDetailId(id); setQrFirst(false); setDetailOpts({}); setOverlay('detail'); }} />
+          <HomeTab onGo={goTo} onLogTask={(p) => { setDetailId(null); setLogPreset(p); setOverlay('log'); }} onOpenCycle={(id) => { setDetailId(id); setQrFirst(false); setDetailOpts({}); setOverlay('detail'); }} />
         ) : tab === 'production' ? (
           <ProductionTab
             section={subs.production}

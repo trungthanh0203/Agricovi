@@ -1,7 +1,14 @@
+import { useState } from 'react';
+import { AssignPanel } from './AssignPanel';
+import { useAssignments } from '../lib/assignments';
+import { useAuth } from '../lib/auth';
+import { useFeature } from '../lib/features';
+import { useOrgs } from '../lib/orgs';
+import { canManageProduction } from '../lib/roles';
 import { useKeptState } from '../lib/keptState';
 import { useCatalog } from '../lib/catalog';
 import { cycleKind, KIND_ORDER, KIND_STYLE, type KindKey } from '../lib/kindStyle';
-import { diffDays, fmtDate } from '../lib/dates';
+import { addDays, diffDays, fmtDate } from '../lib/dates';
 import { todayLocal } from '../lib/hooks';
 import { useTable } from '../lib/tables';
 import { useCycleTitle } from '../lib/useCycleTitle';
@@ -22,11 +29,22 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
   const cycles = useTable('cycles');
   const stages = useTable('stages');
   const today = todayLocal();
+  // Giao việc (tính năng nâng cao): chủ, quản lý tích việc rồi chọn người/tổ
+  const { active } = useOrgs();
+  const uid = useAuth().session?.user.id;
+  const assignOn = useFeature(active?.id, 'assign');
+  const assignments = useAssignments(active?.id, uid, assignOn);
+  const assigneeOf = new Map(assignments.map((a) => [a.stage_id, a.assignee]));
+  const canAssign = assignOn && !!active && canManageProduction(active.roles);
+  const [chosen, setChosen] = useState<Set<string> | null>(null); // null = không ở chế độ giao việc
+  const picking = canAssign && chosen !== null;
+  const upTo = picking ? addDays(today, 7) : today;
+  const toggle = (id: string) => setChosen((cur) => { const n = new Set(cur); if (!n.delete(id)) n.add(id); return n; });
   const running = cycles.filter((c) => c.status === 'active' && cycleIds.has(c.id));
   const runningById = new Map(running.map((c) => [c.id, c]));
   const [showOld, setShowOld] = useKeptState('home|today.old', false);
   const open = stages
-    .filter((s) => s.status !== 'done' && runningById.has(s.cycle_id) && s.planned_end && (s.planned_start ?? s.planned_end) <= today)
+    .filter((s) => s.status !== 'done' && runningById.has(s.cycle_id) && s.planned_end && (s.planned_start ?? s.planned_end) <= upTo)
     .map((s) => ({ s, late: diffDays(s.planned_end!.slice(0, 10), today) })); // late > 0: đã quá hạn
   // việc trễ quá 15 ngày không nhắc mỗi ngày, nhưng vẫn báo số lượng và cho xem để không bị bỏ quên
   const oldCount = open.filter((x) => x.late > 15).length;
@@ -58,6 +76,10 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
           ))}
         </div>
       )}
+      {canAssign && !picking && <button type="button" className="secondary" onClick={() => { setChosen(new Set()); setPage(0); }}>Giao cho…</button>}
+      {picking && active && uid && (
+        <AssignPanel orgId={active.id} uid={uid} stageIds={[...chosen]} anyAssigned={[...chosen].some((id) => assigneeOf.has(id))} onDone={() => { setChosen(null); setPage(0); }} />
+      )}
       {items.length === 0 && <p className="muted">Hôm nay không có việc nào theo kế hoạch.</p>}
       {oldCount > 0 && (
         <p className="msg warn">
@@ -69,12 +91,14 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
         const c = runningById.get(s.cycle_id)!;
         return (
           <div className={`note-row kind-row kind-${cycleKind(c.crop_type_id, cropTypes)}`} key={s.id}>
-            <button type="button" className="link grow" style={{ textAlign: 'left' }} onClick={() => onOpenCycle(c.id)}>
+            {picking && <input type="checkbox" style={{ width: 24, height: 24, minHeight: 0, flex: 'none' }} aria-label={`Chọn việc ${s.name}`} checked={chosen.has(s.id)} onChange={() => toggle(s.id)} />}
+            <button type="button" className="link grow" style={{ textAlign: 'left' }} onClick={() => (picking ? toggle(s.id) : onOpenCycle(c.id))}>
               <span aria-hidden>{KIND_STYLE[cycleKind(c.crop_type_id, cropTypes)].icon} </span>{s.name}
               <small className="muted"> — {titleOf(c)} · {s.planned_start ? `${fmtDate(s.planned_start)} – ` : 'đến '}{fmtDate(s.planned_end!)}</small>
               <small className="kind-tag"> · {KIND_STYLE[cycleKind(c.crop_type_id, cropTypes)].label}</small>
+              {assigneeOf.has(s.id) && <small> · <strong>Giao: {assigneeOf.get(s.id)}</strong></small>}
             </button>
-            {late > 0 ? <span className="pill err">Trễ {late} ngày</span> : late === 0 ? <span className="pill warn">Hạn hôm nay</span> : <span className="pill">Đang làm</span>}
+            {late > 0 ? <span className="pill err">Trễ {late} ngày</span> : late === 0 ? <span className="pill warn">Hạn hôm nay</span> : <span className="pill">{(s.planned_start ?? '') > today ? 'Sắp tới' : 'Đang làm'}</span>}
           </div>
         );
       })}
