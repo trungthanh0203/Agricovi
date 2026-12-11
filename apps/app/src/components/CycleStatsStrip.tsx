@@ -1,4 +1,5 @@
 import { Collapsible } from './Collapsible';
+import type { CycleJumpSection } from '../lib/cycleJump';
 import { ProportionBar } from './charts';
 import { shortMoney } from './HomeStats';
 import { AREA_UNITS, fmtArea, getAreaUnit } from '../lib/areaUnits';
@@ -7,8 +8,13 @@ import { budgetTone, pctOf, profitPending, profitPendingText, statWarnings, type
 const money = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} đ`;
 const kg = (n: number) => `${n.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} kg`;
 
-function Tile({ label, value, tone, title }: { label: string; value: string; tone?: 'ok' | 'bad' | 'info' | 'neutral'; title?: string }) {
-  return <div className={`mini-kpi ${tone ?? 'neutral'}`} title={title}><span>{label}</span><strong>{value}</strong></div>;
+function Tile({ label, value, tone, title, onClick }: { label: string; value: string; tone?: 'ok' | 'bad' | 'info' | 'neutral'; title?: string; onClick?: () => void }) {
+  if (!onClick) return <div className={`mini-kpi ${tone ?? 'neutral'}`} title={title}><span>{label}</span><strong>{value}</strong></div>;
+  return (
+    <button type="button" className={`mini-kpi tappable ${tone ?? 'neutral'}`} title={title} onClick={onClick} aria-label={`${label} ${value}. Xem chi tiết`}>
+      <span>{label} ›</span><strong>{value}</strong>
+    </button>
+  );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -31,7 +37,12 @@ function Plan({ label, pct, text }: { label: string; pct: number; text: string }
  * Dòng thống kê của một vụ trong danh sách mùa vụ (D93): 4 số chính (Chi phí · Thu hoạch · Doanh thu · Lãi/lỗ), thanh so với kế hoạch
  * (ngân sách, sản lượng), và "Xem thêm" chia nhóm Chi phí / Sản lượng / Hiệu quả / Tiến độ và công / Tiền chưa thu. Chỉ hiện số người xem có quyền.
  */
-export function CycleStatsStrip({ s, countUnit = 'cây', areaLabel = 'Diện tích trồng' }: { s: CycleStat; countUnit?: string; areaLabel?: string }) {
+export function CycleStatsStrip({ s, countUnit = 'cây', areaLabel = 'Diện tích trồng', canOpen, onOpen }: {
+  s: CycleStat; countUnit?: string; areaLabel?: string;
+  /** Mục nào người xem mở được; bấm ô tương ứng thì sang trang đó, lọc theo vụ này */
+  canOpen?: (section: CycleJumpSection) => boolean; onOpen?: (section: CycleJumpSection) => void;
+}) {
+  const open = (section: CycleJumpSection) => (onOpen && canOpen?.(section) ? () => onOpen(section) : undefined);
   const budgetPct = pctOf(s.cost_total, s.budget_amount);
   const yieldPct = pctOf(s.harvest_net, s.target_yield_kg);
   const warns = statWarnings(s);
@@ -44,9 +55,9 @@ export function CycleStatsStrip({ s, countUnit = 'cây', areaLabel = 'Diện tí
   return (
     <div className="cycle-stats">
       <div className="mini-kpis">
-        {s.cost_total !== null && <Tile label="Chi phí" value={shortMoney(s.cost_total)} tone="bad" title={money(s.cost_total)} />}
-        {s.harvest_net !== null && <Tile label="Thu hoạch" value={kg(s.harvest_net)} tone="info" />}
-        {s.revenue !== null && <Tile label="Doanh thu" value={shortMoney(s.revenue)} tone="ok" title={money(s.revenue)} />}
+        {s.cost_total !== null && <Tile label="Chi phí" value={shortMoney(s.cost_total)} tone="bad" title={money(s.cost_total)} onClick={open('expense')} />}
+        {s.harvest_net !== null && <Tile label="Thu hoạch" value={kg(s.harvest_net)} tone="info" onClick={open('harvest')} />}
+        {s.revenue !== null && <Tile label="Doanh thu" value={shortMoney(s.revenue)} tone="ok" title={money(s.revenue)} onClick={open('sales')} />}
         {s.profit !== null && profitPending(s) && <Tile label="Lãi / lỗ" value={(s.seasons ?? 0) > 0 ? 'Xem từng mùa' : s.partial_out ? 'Chưa xuất hết' : 'Chưa bán'} tone="info" title={profitPendingText(s)} />}
         {s.profit !== null && !profitPending(s) && <Tile label={s.profit >= 0 ? 'Lãi tạm tính' : 'Lỗ tạm tính'} value={shortMoney(Math.abs(s.profit))} tone={s.profit >= 0 ? 'ok' : 'bad'} title={money(s.profit)} />}
       </div>

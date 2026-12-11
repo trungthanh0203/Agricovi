@@ -19,6 +19,7 @@ import { AreaFilter, areaFilterId, areaFilterOptions, areaFilterPending, topArea
 import { cancelTransferRequest, listTransferRequests, requestCycleToOwn, TRANSFER_STATUS_LABEL, type TransferRequest } from '../lib/cycleTransfer';
 import { cycleCode } from '../lib/qr';
 import { CycleQr } from '../components/CycleQr';
+import { setCycleJump, type CycleJump, type CycleJumpSection } from '../lib/cycleJump';
 import { ProcurementSection } from '../components/ProcurementSection';
 import { ContractsSection } from '../components/ContractsSection';
 import { useFeature } from '../lib/features';
@@ -62,11 +63,16 @@ export function ProductionTab({ section, onSection, onCreateCycle, onOpenCycle, 
   useFeature(active?.id, 'contract'); // làm mới bản lưu để mục Hợp đồng hiện/ẩn đúng
   const items = productionSections(active);
   const current = pickSection(items, section);
+  // đang xem Chi phí/Thu hoạch/Doanh thu do bấm từ thẻ vụ: hiện nút quay lại danh sách vụ
+  const [fromCycle, setFromCycle] = useState(false);
 
   return (
     <section>
       <div className="row"><h1 className="grow">Sản xuất</h1>{current === null && <HelpButton topic="tab-production" />}</div>
-      <SubTabs items={items} value={current} onChange={(id) => (id === 'log' ? onLog() : onSection(id))} onBack={() => onSection('' as ProductionSection)} label="Sản xuất" />
+      <SubTabs items={items} value={current} onChange={(id) => { setFromCycle(false); if (id === 'log') onLog(); else onSection(id); }} onBack={() => { setFromCycle(false); onSection('' as ProductionSection); }} label="Sản xuất" />
+      {fromCycle && (current === 'expense' || current === 'harvest' || current === 'sales') && (
+        <button type="button" className="link" onClick={() => { setFromCycle(false); onSection('cycles'); }}>‹ Quay lại danh sách vụ</button>
+      )}
       {current === 'harvest' ? (
         <HarvestSection />
       ) : current === 'sales' ? (
@@ -86,7 +92,9 @@ export function ProductionTab({ section, onSection, onCreateCycle, onOpenCycle, 
       ) : current === 'logs' ? (
         <LogsScreen embedded onClose={() => onSection('' as ProductionSection)} onClone={onClone} />
       ) : current === 'cycles' ? (
-        <CyclesPanel onCreateCycle={onCreateCycle} onOpenCycle={(id) => onOpenCycle(id)} onLog={onLog} onHistory={onHistory} onGo={onGo} />
+        <CyclesPanel onCreateCycle={onCreateCycle} onOpenCycle={(id) => onOpenCycle(id)} onLog={onLog} onHistory={onHistory} onGo={onGo}
+          canOpenStat={(s) => items.some((i) => i.id === s)}
+          onOpenStat={(j) => { setCycleJump(j); setFromCycle(true); onSection(j.section); window.scrollTo(0, 0); }} />
       ) : null}
     </section>
   );
@@ -141,7 +149,9 @@ function CycleEditForm({ cycle, busy, defaultUnit, kind, onSave, onClose }: {
   );
 }
 
-function CyclesPanel({ onCreateCycle, onOpenCycle, onLog, onHistory, onGo }: Pick<Props, 'onCreateCycle' | 'onOpenCycle' | 'onLog' | 'onHistory' | 'onGo'>) {
+function CyclesPanel({ onCreateCycle, onOpenCycle, onLog, onHistory, onGo, canOpenStat, onOpenStat }: Pick<Props, 'onCreateCycle' | 'onOpenCycle' | 'onLog' | 'onHistory' | 'onGo'> & {
+  canOpenStat: (section: CycleJumpSection) => boolean; onOpenStat: (j: CycleJump) => void;
+}) {
   const { active } = useOrgs();
   const online = useOnline();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -318,7 +328,11 @@ function CyclesPanel({ onCreateCycle, onOpenCycle, onLog, onHistory, onGo }: Pic
                 </p>
               </>
             )}
-            {hasAnyStat(statById.get(c.id)) && <CycleStatsStrip s={statById.get(c.id)!} countUnit={cycleCountUnit(c, cropTypes)} areaLabel={infoLabels(cropTypes.find((t) => t.id === c.crop_type_id)?.kind).area} />}
+            {hasAnyStat(statById.get(c.id)) && <CycleStatsStrip s={statById.get(c.id)!} countUnit={cycleCountUnit(c, cropTypes)} areaLabel={infoLabels(cropTypes.find((t) => t.id === c.crop_type_id)?.kind).area}
+              canOpen={canOpenStat} onOpen={(section) => {
+                const st = statById.get(c.id)!;
+                onOpenStat({ section, cycleId: c.id, cost: st.cost_total === null ? undefined : { total: st.cost_total, material: st.cost_material, labor: st.cost_labor, other: st.cost_other } });
+              }} />}
             <div className="actions">
               <button className="secondary" onClick={() => onOpenCycle(c.id)}>Quản lý vụ</button>
               {canManage && c.status === 'preparing' && <button className="secondary" disabled={!online} onClick={() => void change(c.id, 'active')}>Bắt đầu sản xuất</button>}

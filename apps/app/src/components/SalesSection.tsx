@@ -1,3 +1,4 @@
+import { clearCycleJump, peekCycleJump } from '../lib/cycleJump';
 import { CycleSelect } from './CycleSelect';
 import { LotTrace } from './LotTrace';
 import { SaleLotFields } from './SaleLotFields';
@@ -43,7 +44,10 @@ export function SalesSection() {
   const { cropTypes } = useCatalog();
 
   const [mode, setMode] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string } | { kind: 'trace' }>({ kind: 'list' });
-  const [cycleFilter, setCycleFilter] = useState('');
+  // mở từ thẻ vụ thì lọc sẵn đúng vụ đó (và chọn Tất cả phân khu để danh sách hiện ngay)
+  const [jump] = useState(() => peekCycleJump('sales'));
+  useEffect(() => { clearCycleJump(); }, []);
+  const [cycleFilter, setCycleFilter] = useState(jump?.cycleId ?? '');
   const [showVoided, setShowVoided] = useState(false);
   const [custFilter, setCustFilter] = useState('');
   // khách mua, đã thu và còn nợ của từng lần bán (từ công nợ phải thu; cần mạng)
@@ -65,7 +69,7 @@ export function SalesSection() {
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
   }, [debts]);
   const ownCycles = useMemo(() => cycles.filter((c) => c.owner_org_id === active?.id), [cycles, active]);
-  const af = useAreaFilter(ownCycles);   // chọn phân khu trước (D217)
+  const af = useAreaFilter(ownCycles, undefined, jump ? 'all' : '');   // chọn phân khu trước (D217)
   const cycleLabel = (id: string | null) => {
     const c = cycles.find((x) => x.id === id);
     if (!c) return '';

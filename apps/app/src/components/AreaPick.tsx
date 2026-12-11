@@ -44,7 +44,7 @@ export function AreaPickField({ pick, onPick, empty }: { pick: ReturnType<typeof
  * Bộ lọc phân khu cho các DANH SÁCH (Nhật ký, Chi phí, Thu hoạch, Bán hàng; D217): mặc định "Chọn phân khu" thì chưa hiện danh sách,
  * "Tất cả phân khu" là một mục; chọn xong mới chọn tiếp vụ. Chỉ bật khi có từ 2 phân khu có vụ (như AreaFilter); ít hơn thì không đổi gì.
  */
-export function useAreaFilter(cycleList: { id: string }[], keepKey?: string) {
+export function useAreaFilter(cycleList: { id: string }[], keepKey?: string, initial = '') {
   const areas = useTable('areas');
   const cycleRows = useTable('cycles');
   const topOf = (areaId: string | null | undefined) => (areaId ? areas.find((a) => a.id === areaId)?.parent_id ?? areaId : '');
@@ -53,7 +53,7 @@ export function useAreaFilter(cycleList: { id: string }[], keepKey?: string) {
     .sort((x, y) => x[1].localeCompare(y[1], 'vi'));
   const gate = tops.length >= 2;
   // có keepKey thì giữ lựa chọn phân khu khi bấm vào xem rồi Quay lại (D225)
-  const local = useState('');
+  const local = useState(initial);
   const kept = useKeptState(`af|${keepKey ?? ''}`, '');
   const [sel, setSel] = keepKey ? kept : local;
   const pending = gate && sel === '';

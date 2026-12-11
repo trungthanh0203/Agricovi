@@ -1,8 +1,10 @@
+import { syncHarvestsDown } from '../lib/harvest';
+import { clearCycleJump, peekCycleJump } from '../lib/cycleJump';
 import { CycleSelect } from './CycleSelect';
 import { AreaFilterField, AreaPickField, useAreaFilter, useAreaPick } from './AreaPick';
 import { NamePicker } from './CatalogPick';
 import { useConfig } from '../lib/config';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { harvestSchemaFor, useCatalog } from '../lib/catalog';
 import { CYCLE_STATUS_LABEL_VI, SYNC_STATE_LABEL_VI } from '@agriconnect/shared';
 import { Collapsible } from './Collapsible';
@@ -47,7 +49,12 @@ export function HarvestSection() {
   const harvestSchemaOf = (cycleId: string) => harvestSchemaFor(workTypeRows, active?.id, cropTypes.find((c) => c.id === cycles.find((x) => x.id === cycleId)?.crop_type_id)?.kind);
 
   const [mode, setMode] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string }>({ kind: 'list' });
-  const [cycleFilter, setCycleFilter] = useState('');
+  // mở từ thẻ vụ thì lọc sẵn đúng vụ đó (và chọn Tất cả phân khu để danh sách hiện ngay)
+  const [jump] = useState(() => peekCycleJump('harvest'));
+  useEffect(() => { clearCycleJump(); }, []);
+  // máy chỉ giữ 200 phiếu mới nhất: tải đủ phiếu của vụ vừa chọn để tổng khớp với thẻ vụ
+  useEffect(() => { if (jump) void syncHarvestsDown(jump.cycleId).catch(() => undefined); }, [jump]);
+  const [cycleFilter, setCycleFilter] = useState(jump?.cycleId ?? '');
   const [showVoided, setShowVoided] = useState(false);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -61,7 +68,7 @@ export function HarvestSection() {
     () => cycles.filter((c) => c.owner_org_id === active?.id || areas.find((a) => a.id === c.area_id)?.organization_id === active?.id),
     [cycles, areas, active],
   );
-  const af = useAreaFilter(myCycles);   // chọn phân khu trước (D217)
+  const af = useAreaFilter(myCycles, undefined, jump ? 'all' : '');   // chọn phân khu trước (D217)
   const myCycleIds = useMemo(() => new Set(myCycles.map((c) => c.id)), [myCycles]);
   const cycleLabel = (id: string | null) => {
     const c = cycles.find((x) => x.id === id);

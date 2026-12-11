@@ -19,13 +19,16 @@ const COLUMNS =
 // mã lô, số quả/con, dữ liệu form động (D98) chỉ có sau migration 0082
 const COLUMNS_D98 = `${COLUMNS}, lot_code, unit_count, extra`;
 
-/** Tải thu hoạch gần đây về thiết bị (200 phiếu mới nhất). Không ghi đè phiếu đang chờ gửi hoặc đang xung đột. */
-export async function syncHarvestsDown(): Promise<void> {
+/** Tải thu hoạch gần đây về thiết bị (200 phiếu mới nhất), hoặc mọi phiếu của một vụ. Không ghi đè phiếu đang chờ gửi hoặc đang xung đột. */
+export async function syncHarvestsDown(cycleId?: string): Promise<void> {
   if (!supabase || !navigator.onLine) return;
   const pendingIds = new Set(
     (await db.outbox.where('state').notEqual('synced').toArray()).map((i) => i.payload.id as string),
   );
-  const q = (cols: string) => supabase!.from('harvest_records').select(cols).order('harvested_at', { ascending: false }).limit(200);
+  const q = (cols: string) => {
+    const base = supabase!.from('harvest_records').select(cols);
+    return (cycleId ? base.eq('cycle_id', cycleId) : base).order('harvested_at', { ascending: false }).limit(cycleId ? 1000 : 200);
+  };
   let { data, error } = await q(COLUMNS_D98);
   if (error && /column|schema cache/i.test(error.message ?? '')) ({ data, error } = await q(COLUMNS));
   if (error) throw error;

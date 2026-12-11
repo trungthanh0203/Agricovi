@@ -1,3 +1,4 @@
+import { clearCycleJump, peekCycleJump } from '../lib/cycleJump';
 import { CycleSelect } from './CycleSelect';
 import { AreaFilterField, AreaPickField, useAreaFilter, useAreaPick } from './AreaPick';
 import { exportFinanceCsv, useFinanceTotals, type ExpenseTotals, type SaleTotals } from '../lib/financeTotals';
@@ -38,7 +39,10 @@ export function ExpenseSection() {
   const cfg = useConfig();
 
   const [mode, setMode] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; id: string }>({ kind: 'list' });
-  const [cycleFilter, setCycleFilter] = useState(''); // '' = tất cả, 'none' = chi phí chung
+  // mở từ thẻ vụ thì lọc sẵn đúng vụ đó (và chọn Tất cả phân khu để danh sách hiện ngay)
+  const [jump] = useState(() => peekCycleJump('expense'));
+  useEffect(() => { clearCycleJump(); }, []);
+  const [cycleFilter, setCycleFilter] = useState(jump?.cycleId ?? ''); // '' = tất cả, 'none' = chi phí chung
   const [showVoided, setShowVoided] = useState(false);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -48,7 +52,7 @@ export function ExpenseSection() {
   // chỉ vụ do chính cơ sở này sở hữu mới ghi được chi phí (quyền ghi theo chủ vụ)
   const ownCycles = useMemo(() => cycles.filter((c) => c.owner_org_id === active?.id), [cycles, active]);
   const allAreas = useTable('areas');
-  const af = useAreaFilter(ownCycles);   // chọn phân khu trước (D217)
+  const af = useAreaFilter(ownCycles, undefined, jump ? 'all' : '');   // chọn phân khu trước (D217)
   // khu để chia chi phí chung: ô có vụ của cơ sở và phân khu cha của các ô đó (D175)
   const sharedAreas = useMemo(() => {
     const mine = allAreas.filter((a) => a.organization_id === active?.id);
@@ -145,6 +149,16 @@ export function ExpenseSection() {
           </label>
         </div>
       </Collapsible>
+
+      {jump?.cost && cycleFilter === jump.cycleId && (
+        <div className="card slim">
+          <div className="row"><span>Tổng chi phí của vụ</span><strong>{formatMoney(jump.cost.total)}</strong></div>
+          {jump.cost.material !== null && <div className="row"><span>Vật tư đã dùng</span><strong>{formatMoney(jump.cost.material)}</strong></div>}
+          {jump.cost.labor !== null && <div className="row"><span>Tiền công</span><strong>{formatMoney(jump.cost.labor)}</strong></div>}
+          {jump.cost.other !== null && <div className="row"><span>Chi khác</span><strong>{formatMoney(jump.cost.other)}</strong></div>}
+          <p className="muted">Danh sách bên dưới chỉ gồm các khoản ghi ở sổ chi phí. Vật tư xuất kho xem ở Kho, tiền công xem ở Bảng lương.</p>
+        </div>
+      )}
 
       <div className="card slim">
         <div className="row"><span>Tiền thực chi</span><strong>{formatMoney(sumKind(['cash_paid']))}</strong></div>
