@@ -1,3 +1,4 @@
+import { cachedPeriodSeries, fetchPeriodSeries, type PeriodSeries } from '../lib/periodSeries';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { daysLeft, listLicenses } from '../lib/licenses';
 import { hasRole } from '../lib/roles';
@@ -48,7 +49,7 @@ const fullMoney = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
  * Tính trên dữ liệu đã tải về máy (nhật ký 200 bản ghi gần nhất, thu hoạch/chi/thu 200 bản ghi gần nhất), nên xem được cả khi offline.
  * Phần tiền, thu hoạch, kho chỉ hiện với người có quyền xem mục đó.
  */
-export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (tab: 'production' | 'reports' | 'profile', section?: string) => void }) {
+export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (tab: 'production' | 'reports' | 'declare', section?: string) => void }) {
   const { active } = useOrgs();
   const { session } = useAuth();
   const uid = session?.user.id;
@@ -71,6 +72,19 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
   const [recv, setRecv] = useState<ReturnType<typeof summarizePayables> | null>(null);
 
   const today = todayLocal();
+
+  // Số "tháng này" lấy từ máy chủ (tính trên TẤT CẢ bản ghi); máy chỉ giữ 200 bản ghi gần nhất nên tự cộng sẽ thiếu với cơ sở lớn
+  const [series, setSeries] = useState<{ org: string; s: PeriodSeries } | null>(null);
+  useEffect(() => {
+    const id = active?.id;
+    if (!id) return;
+    const saved = cachedPeriodSeries(id, 1);
+    setSeries(saved ? { org: id, s: saved } : null);
+    if (!navigator.onLine) return;
+    let alive = true;
+    fetchPeriodSeries(id, 1).then((s) => { if (alive) setSeries({ org: id, s }); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [active?.id, harvests.length, expenses.length, sales.length]);
 
   // Chấm công chờ xác nhận, yêu cầu sửa công, ca đang mở của tôi, giấy phép sắp hết hạn (cần mạng; lỗi thì bỏ qua)
   const orgId = active?.id;
@@ -128,6 +142,10 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
   }, [logs, harvests, expenses, sales, cycleIds, uid, today, active?.id]);
 
   if (!active) return null;
+  const server = series && series.org === active.id && series.s.months.at(-1) === today.slice(0, 7) ? series.s : null;
+  const monthHarvest = server?.harvest_kg?.at(-1) ?? stat.harvestKg;
+  const monthSpent = server?.cost?.at(-1) ?? stat.spent;
+  const monthEarned = server?.revenue?.at(-1) ?? stat.earned;
   const running = cycles.filter((c) => c.status === 'active' && cycleIds.has(c.id));
   const progress = running.map((c) => ({ c, p: cycleProgress(stages.filter((s) => s.cycle_id === c.id), today) }));
   const late = progress.filter((x) => x.p.delay > 0);
@@ -163,8 +181,8 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
             {debt !== null && debt.soonCount > 0 && <KpiTile label="Hóa đơn mua sắp đến hạn" value={String(debt.soonCount)} tone="warn" note={`${shortMoney(debt.soonAmount)} đồng · trong 7 ngày`} onClick={() => onGo('reports', 'payables')} />}
             {recv !== null && recv.overdueCount > 0 && <KpiTile label="Khoản phải thu quá hạn" value={String(recv.overdueCount)} tone="bad" note={`${shortMoney(recv.overdueAmount)} đồng`} onClick={() => onGo('reports', 'payables')} />}
             {recv !== null && recv.soonCount > 0 && <KpiTile label="Khoản phải thu sắp đến hạn" value={String(recv.soonCount)} tone="warn" note={`${shortMoney(recv.soonAmount)} đồng · trong 7 ngày`} onClick={() => onGo('reports', 'payables')} />}
-            {licExpired > 0 && <KpiTile label="Giấy phép đã hết hạn" value={String(licExpired)} tone="bad" note="xem ở Tài khoản" onClick={() => onGo('profile')} />}
-            {licSoon > 0 && <KpiTile label="Giấy phép sắp hết hạn" value={String(licSoon)} tone="warn" note="trong 30 ngày" onClick={() => onGo('profile')} />}
+            {licExpired > 0 && <KpiTile label="Giấy phép đã hết hạn" value={String(licExpired)} tone="bad" note={isAdminRole ? 'bấm để xem' : 'báo chủ cơ sở'} onClick={isAdminRole ? () => onGo('declare', 'licenses') : undefined} />}
+            {licSoon > 0 && <KpiTile label="Giấy phép sắp hết hạn" value={String(licSoon)} tone="warn" note="trong 30 ngày" onClick={isAdminRole ? () => onGo('declare', 'licenses') : undefined} />}
           </div>
         </>
       )}
@@ -177,9 +195,9 @@ export function HomeStats({ cycleIds, onGo }: { cycleIds: Set<string>; onGo: (ta
         <KpiTile label="Việc ghi hôm nay" value={String(stat.orgToday)} tone={stat.orgToday > 0 ? 'ok' : 'neutral'} note="của cả cơ sở" />
         <KpiTile label="Vụ trễ tiến độ" value={String(late.length)} tone={late.length > 0 ? 'warn' : 'ok'} note={late.length > 0 ? 'cần xem lại' : 'đúng tiến độ'} />
         {canStock && <KpiTile label="Vật tư cần chú ý" value={String(stockAlerts.length)} tone={stockAlerts.some((a) => a.state === 'neg') ? 'bad' : stockAlerts.length > 0 ? 'warn' : 'ok'} note={stockAlerts.length > 0 ? 'sắp hết hoặc tồn âm' : 'ổn'} />}
-        {canHarvest && <KpiTile label="Thu hoạch tháng này" value={`${formatQty(stat.harvestKg)} kg`} tone="ok" note="sau hao hụt" />}
-        {canExpense && <KpiTile label="Chi phí đã ghi tháng này" value={shortMoney(stat.spent)} tone="bad" title={fullMoney(stat.spent)} note="đồng" />}
-        {canSale && <KpiTile label="Doanh thu tháng này" value={shortMoney(stat.earned)} tone="ok" title={fullMoney(stat.earned)} note="đồng" />}
+        {canHarvest && <KpiTile label="Thu hoạch tháng này" value={`${formatQty(monthHarvest)} kg`} tone="ok" note="sau hao hụt" />}
+        {canExpense && <KpiTile label="Chi phí đã ghi tháng này" value={shortMoney(monthSpent)} tone="bad" title={fullMoney(monthSpent)} note="đồng · theo sổ chi phí, chưa gồm vật tư xuất kho" />}
+        {canSale && <KpiTile label="Doanh thu tháng này" value={shortMoney(monthEarned)} tone="ok" title={fullMoney(monthEarned)} note="đồng" />}
       </div>
       {hasRole(active.roles, 'manager') && <Suspense fallback={null}><HomeWeekly orgId={active.id} onOpen={() => onGo('reports', 'weekly')} /></Suspense>}
       {(stockAlerts.length > 0) && (

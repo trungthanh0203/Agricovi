@@ -24,10 +24,14 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
   const today = todayLocal();
   const running = cycles.filter((c) => c.status === 'active' && cycleIds.has(c.id));
   const runningById = new Map(running.map((c) => [c.id, c]));
-  const all = stages
+  const [showOld, setShowOld] = useKeptState('home|today.old', false);
+  const open = stages
     .filter((s) => s.status !== 'done' && runningById.has(s.cycle_id) && s.planned_end && (s.planned_start ?? s.planned_end) <= today)
-    .map((s) => ({ s, late: diffDays(s.planned_end!.slice(0, 10), today) })) // late > 0: đã quá hạn
-    .filter((x) => x.late <= 15) // việc trễ quá 15 ngày coi như bỏ dở, không nhắc mỗi ngày
+    .map((s) => ({ s, late: diffDays(s.planned_end!.slice(0, 10), today) })); // late > 0: đã quá hạn
+  // việc trễ quá 15 ngày không nhắc mỗi ngày, nhưng vẫn báo số lượng và cho xem để không bị bỏ quên
+  const oldCount = open.filter((x) => x.late > 15).length;
+  const all = open
+    .filter((x) => showOld || x.late <= 15)
     .sort((a, b) => b.late - a.late || a.s.seq - b.s.seq);
   if (running.length === 0) return null;
   const kindOf = (cycleId: string) => cycleKind(runningById.get(cycleId)?.crop_type_id, cropTypes);
@@ -55,6 +59,12 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
         </div>
       )}
       {items.length === 0 && <p className="muted">Hôm nay không có việc nào theo kế hoạch.</p>}
+      {oldCount > 0 && (
+        <p className="msg warn">
+          {showOld ? `Đang hiện cả ${oldCount} việc trễ quá 15 ngày. ` : `Còn ${oldCount} việc trễ quá 15 ngày chưa đánh dấu xong. `}
+          <button type="button" className="link" onClick={() => { setShowOld(!showOld); setPage(0); }}>{showOld ? 'Ẩn đi' : 'Xem'}</button>
+        </p>
+      )}
       {shown.map(({ s, late }) => {
         const c = runningById.get(s.cycle_id)!;
         return (

@@ -37,7 +37,7 @@ export const REPORT_TYPES: ReportTypeInfo[] = [
   { id: 'stock', label: 'Nhập, xuất, điều chỉnh vật tư', hint: 'Số lượng nhập kho, xuất dùng, điều chỉnh',
     groups: [{ id: 'material', label: 'Theo vật tư' }, { id: 'month', label: 'Theo tháng' }, { id: 'location', label: 'Theo kho' }],
     allowed: (p) => canPerm(p, 'inventory') },
-  { id: 'labor', label: 'Giờ công và tiền công', hint: 'Giờ công đã xác nhận và tiền công đã tính',
+  { id: 'labor', label: 'Giờ công và tiền công', hint: 'Giờ công đã xác nhận; tiền công chỉ hiện với người được xem mục Tiền công',
     groups: [{ id: 'worker', label: 'Theo người' }, { id: 'team', label: 'Theo phòng / tổ' }, { id: 'month', label: 'Theo tháng' }, { id: 'cycle', label: 'Theo vụ' }],
     allowed: (_p, r) => hasRole(r, 'manager') },
   { id: 'procurement', label: 'Thu mua / bán cho HTX', hint: 'HTX: thu mua từ hộ (số phiếu, khối lượng, thành tiền, đã trả, còn phải trả). Hộ thuộc HTX: bán cho HTX (đã nhận, còn phải thu)',

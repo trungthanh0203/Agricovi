@@ -70,7 +70,15 @@ test('quyền theo loại báo cáo: theo mục D27 và vai trò', async () => {
   for (const t of ['expenses', 'sales', 'stock', 'labor', 'cycles']) assert.match(await expectError(run(db, wk, org, t)), /FORBIDDEN/);
   await run(db, wk, org, 'harvest'); // nhân viên ghi/xem thu hoạch theo mặc định
   await run(db, mgr, org, 'expenses');
-  await run(db, mgr, org, 'labor');
+  // quản lý xem được giờ công; tiền công chỉ khi được cấp mục Tiền công (cả khi nhóm theo tổ)
+  for (const group of ['', 'team']) {
+    const r = await run(db, mgr, org, 'labor', { group });
+    assert.ok(r.columns.some((c) => c.key === 'hours') && !r.columns.some((c) => c.key === 'pay'), JSON.stringify(r.columns));
+    assert.ok(r.rows.every((x) => !('pay' in x)));
+    assert.ok((await run(db, owner, org, 'labor', { group })).columns.some((c) => c.key === 'pay'));
+  }
+  await asUser(db, owner, `select set_member_permissions($1,$2,'{"payroll":"view","expenses":"view","sales":"view"}'::jsonb)`, [org, mgr]);
+  assert.ok((await run(db, mgr, org, 'labor')).columns.some((c) => c.key === 'pay'));
   await run(db, fin, org, 'stock');
   await run(db, fin, org, 'expenses');
   assert.match(await expectError(run(db, fin, org, 'labor')), /FORBIDDEN/);
