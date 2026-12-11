@@ -90,3 +90,7 @@ export function effectivePerms(
 export function canPerm(perms: EffectivePerms | undefined, module: PermModule, need: Exclude<PermLevel, 'none'> = 'view'): boolean {
   return perms ? RANK[perms[module]] >= RANK[need] : false;
 }
+
+/** Xem được thẻ lãi lỗ của cả cơ sở: cần cả Chi phí, Doanh thu và Tiền công (như get_month_pnl ở CSDL) */
+export const seesPnl = (perms: Parameters<typeof canPerm>[0]): boolean =>
+  canPerm(perms, 'expenses', 'view') && canPerm(perms, 'sales', 'view') && canPerm(perms, 'payroll', 'view');

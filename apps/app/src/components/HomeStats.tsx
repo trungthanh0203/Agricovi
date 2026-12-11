@@ -10,7 +10,7 @@ import { addDays } from '../lib/dates';
 import { todayLocal, toLocalInput } from '../lib/hooks';
 import { formatQty } from '../lib/inventory';
 import { useOrgs } from '../lib/orgs';
-import { canPerm } from '../lib/permissions';
+import { canPerm, seesPnl } from '../lib/permissions';
 import { useAuth } from '../lib/auth';
 import { useTable } from '../lib/tables';
 import { fetchPayables, fetchReceivables, summarizePayables } from '../lib/partners';
@@ -198,8 +198,8 @@ export function HomeStats({ cycleIds, onGo, todoSlot }: { cycleIds: Set<string>;
         <KpiTile label="Vụ trễ tiến độ" value={String(late.length)} tone={late.length > 0 ? 'warn' : 'ok'} note={late.length > 0 ? 'cần xem lại' : 'đúng tiến độ'} />
         {canStock && <KpiTile label="Vật tư cần chú ý" value={String(stockAlerts.length)} tone={stockAlerts.some((a) => a.state === 'neg') ? 'bad' : stockAlerts.length > 0 ? 'warn' : 'ok'} note={stockAlerts.length > 0 ? 'sắp hết hoặc tồn âm' : 'ổn'} />}
         {canHarvest && <KpiTile label="Thu hoạch tháng này" value={`${formatQty(monthHarvest)} kg`} tone="ok" note="sau hao hụt" />}
-        {canExpense && <KpiTile label="Chi phí đã ghi tháng này" value={shortMoney(monthSpent)} tone="bad" title={fullMoney(monthSpent)} note="đồng · theo sổ chi phí, chưa gồm vật tư xuất kho" />}
-        {canSale && <KpiTile label="Doanh thu tháng này" value={shortMoney(monthEarned)} tone="ok" title={fullMoney(monthEarned)} note="đồng" />}
+        {canExpense && !seesPnl(active.perms) && <KpiTile label="Chi phí đã ghi tháng này" value={shortMoney(monthSpent)} tone="bad" title={fullMoney(monthSpent)} note="đồng · theo sổ chi phí, chưa gồm vật tư xuất kho" />}
+        {canSale && !seesPnl(active.perms) && <KpiTile label="Doanh thu tháng này" value={shortMoney(monthEarned)} tone="ok" title={fullMoney(monthEarned)} note="đồng" />}
       </div>
       {hasRole(active.roles, 'manager') && <Suspense fallback={null}><HomeWeekly orgId={active.id} onOpen={() => onGo('reports', 'weekly')} /></Suspense>}
       {(stockAlerts.length > 0) && (

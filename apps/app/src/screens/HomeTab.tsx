@@ -1,4 +1,6 @@
 import { LogPhotoStrip } from '../components/LogPhotos';
+import { MonthPnlCard } from '../components/MonthPnlCard';
+import { seesPnl } from '../lib/permissions';
 import { useEffect, useState } from 'react';
 import { addDays, diffDays, fmtDate } from '../lib/dates';
 import { friendlyError } from '../lib/errors';
@@ -90,6 +92,8 @@ export function HomeTab({ onGo, onOpenCycle }: { onGo: (tab: TabId, section?: st
       </div>
 
       <div ref={setTodoSlot} />
+
+      {active && seesPnl(active.perms) && <MonthPnlCard orgId={active.id} />}
 
       <HomeLinks org={active} onGo={onGo} />
 
