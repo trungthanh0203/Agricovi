@@ -93,13 +93,14 @@ export function HomeTab({ onGo, onOpenCycle, onLogTask }: { onGo: (tab: TabId, s
         </div>
       </div>
 
+      {/* Luồng công việc LUÔN ở trên cùng, ngay dưới lời chào: khối mới của Trang chủ đặt bên dưới nó */}
+      <HomeLinks org={active} onGo={onGo} />
+
       <div ref={setTodoSlot} />
 
       <MyTasks orgId={active.id} cycleIds={mineIds} onLog={onLogTask} />
 
       {active && seesPnl(active.perms) && <MonthPnlCard orgId={active.id} />}
-
-      <HomeLinks org={active} onGo={onGo} />
 
       <TodayPlan cycleIds={mineIds} onOpenCycle={onOpenCycle} onOpenStatus={() => onGo('reports', 'assigned')} />
 
