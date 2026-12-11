@@ -426,4 +426,11 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     note: 'Đây là bộ dữ liệu theo mẫu chung; mẫu riêng của bên mua hoặc nước nhập khẩu luôn được ưu tiên.',
     guide: { id: 'process', step: 7 },
   },
+  assigned: {
+    title: 'Tình hình giao việc',
+    what: 'Xem việc đã giao cho từng tổ, từng người: việc nào trễ hạn, chưa ghi, đã ghi hay đã xong (mục nâng cao, chủ bật ở Cấu hình → Tính năng nâng cao).',
+    how: ['Giao việc ở Trang chủ → Nhắc việc hôm nay → Giao cho…', 'Bấm vào tên tổ hoặc người để xem từng việc.', 'Bấm Trễ hạn hoặc Chưa ghi ở trên cùng để chỉ xem những việc cần nhắc.'],
+    note: 'Tổ trưởng chia việc của tổ cho từng người ở mục Việc của tôi trên Trang chủ.',
+    guide: { id: 'process', step: 7 },
+  },
 };

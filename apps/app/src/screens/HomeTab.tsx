@@ -101,7 +101,7 @@ export function HomeTab({ onGo, onOpenCycle, onLogTask }: { onGo: (tab: TabId, s
 
       <HomeLinks org={active} onGo={onGo} />
 
-      <TodayPlan cycleIds={mineIds} onOpenCycle={onOpenCycle} />
+      <TodayPlan cycleIds={mineIds} onOpenCycle={onOpenCycle} onOpenStatus={() => onGo('reports', 'assigned')} />
 
       {reminders.length + actionReminders.length > 0 && (
         <div className="card">

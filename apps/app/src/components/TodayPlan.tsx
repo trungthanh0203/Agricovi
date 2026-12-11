@@ -21,7 +21,7 @@ const PAGE = 15; // số dòng mỗi trang
  * Bấm vào dòng để mở vụ đó. Mỗi dòng có biểu tượng và vạch màu theo loại sản phẩm (cây trồng, vật nuôi, thủy sản); khi cơ sở có từ hai loại thì có thanh chọn loại
  * (không có mục "Tất cả"; mặc định là loại của việc trễ nhất). Vẫn xếp theo số ngày trễ.
  */
-export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; onOpenCycle: (id: string) => void }) {
+export function TodayPlan({ cycleIds, onOpenCycle, onOpenStatus }: { cycleIds: Set<string>; onOpenCycle: (id: string) => void; onOpenStatus: () => void }) {
   const titleOf = useCycleTitle();
   const [page, setPage] = useKeptState('home|today.page', 0);   // giữ lại khi mở một vụ rồi Quay lại (D225)
   const [picked, setPicked] = useKeptState<KindKey | null>('home|today.kind', null);
@@ -76,7 +76,12 @@ export function TodayPlan({ cycleIds, onOpenCycle }: { cycleIds: Set<string>; on
           ))}
         </div>
       )}
-      {canAssign && !picking && <button type="button" className="secondary" onClick={() => { setChosen(new Set()); setPage(0); }}>Giao cho…</button>}
+      {canAssign && !picking && (
+        <>
+          <button type="button" className="secondary" onClick={() => { setChosen(new Set()); setPage(0); }}>Giao cho…</button>
+          {assignments.length > 0 && <button type="button" className="link" onClick={onOpenStatus}>Xem tình hình giao việc ›</button>}
+        </>
+      )}
       {picking && active && uid && (
         <AssignPanel orgId={active.id} uid={uid} stageIds={[...chosen]} anyAssigned={[...chosen].some((id) => assigneeOf.has(id))} onDone={() => { setChosen(null); setPage(0); }} />
       )}

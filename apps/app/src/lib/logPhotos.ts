@@ -1,5 +1,5 @@
 import { db } from './db';
-import { fileToBlobs } from './image';
+import { fileToBlobs, LOG_PHOTO } from './image';
 import { supabase } from './supabase';
 
 /**
@@ -20,7 +20,7 @@ export function photoRefs(data: Record<string, unknown> | null | undefined): str
 
 /** Thu nhỏ ảnh vừa chọn và giữ trên máy để xem được ngay, kể cả khi chưa gửi */
 export async function newLogPhoto(file: File, orgId: string): Promise<LogPhoto> {
-  const { full, thumb } = await fileToBlobs(file);
+  const { full, thumb } = await fileToBlobs(file, LOG_PHOTO);
   const path = `${orgId}/logs/${crypto.randomUUID()}.jpg`;
   await db.media.put({ key: `${path}|t`, blob: thumb, at: Date.now() });
   await db.media.put({ key: `${path}|f`, blob: full, at: Date.now() });

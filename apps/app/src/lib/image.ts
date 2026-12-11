@@ -22,8 +22,19 @@ export async function fileToSmallImage(file: File, max = 480, quality = 0.6): Pr
   return url;
 }
 
-/** Thu nhỏ ảnh thành hai tệp JPEG để đưa lên kho ảnh: bản đầy đủ (cạnh dài ≤ 1024 px, thường 80–180 KB) và bản nhỏ (≤ 240 px, vài KB) dùng cho danh sách. */
-export async function fileToBlobs(file: File): Promise<{ full: Blob; thumb: Blob }> {
+export interface ShrinkOptions {
+  /** cạnh dài tối đa của bản đầy đủ (px) */
+  max: number;
+  quality: number;
+  /** nếu bản đầy đủ vẫn nặng hơn mức này thì giảm tiếp chất lượng rồi giảm kích thước */
+  targetBytes?: number;
+}
+const NORMAL: ShrinkOptions = { max: 1024, quality: 0.72 };
+/** Ảnh ghi việc có nhiều (mỗi lần ghi tới 2 ảnh) nên nén mạnh hơn: cạnh dài ≤ 800 px, không quá khoảng 90 KB */
+export const LOG_PHOTO: ShrinkOptions = { max: 800, quality: 0.6, targetBytes: 90_000 };
+
+/** Thu nhỏ ảnh thành hai tệp JPEG để đưa lên kho ảnh: bản đầy đủ (mặc định cạnh dài ≤ 1024 px, thường 80–180 KB) và bản nhỏ (≤ 240 px, vài KB) dùng cho danh sách. */
+export async function fileToBlobs(file: File, opts: ShrinkOptions = NORMAL): Promise<{ full: Blob; thumb: Blob }> {
   if (!file.type.startsWith('image/')) throw new Error('Hãy chọn một tệp ảnh.');
   const bmp = await createImageBitmap(file);
   const make = async (max: number, quality: number): Promise<Blob> => {
@@ -43,7 +54,12 @@ export async function fileToBlobs(file: File): Promise<{ full: Blob; thumb: Blob
     return blob;
   };
   try {
-    const full = await make(1024, 0.72);
+    let { max, quality } = opts;
+    let full = await make(max, quality);
+    for (let i = 0; opts.targetBytes && full.size > opts.targetBytes && i < 6; i++) {
+      if (quality > 0.45) quality -= 0.08; else max = Math.round(max * 0.85);
+      full = await make(max, quality);
+    }
     if (full.size > 900_000) throw new Error('Ảnh quá lớn, hãy chọn ảnh khác.');
     return { full, thumb: await make(240, 0.6) };
   } finally {

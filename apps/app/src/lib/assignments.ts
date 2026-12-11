@@ -10,9 +10,13 @@ export interface Assignment {
   stage_id: string;
   worker_id: string | null;
   team_id: string | null;
-  /** tên người hoặc tổ được giao */
+  /** tên người hoặc tổ được giao; việc của tổ đã chia thì "Tên (Tổ)" */
   assignee: string;
+  team_name?: string | null;
   mine: boolean;
+  /** tôi là tổ trưởng của tổ được giao: chia việc cho người trong tổ được */
+  leader?: boolean;
+  members?: { id: string; name: string }[] | null;
 }
 
 const cacheKey = (orgId: string, uid: string) => `agriconnect.assignments.${orgId}.${uid}`;
@@ -44,6 +48,32 @@ export function useAssignments(orgId: string | undefined, uid: string | undefine
     return () => { listeners.delete(l); window.removeEventListener('online', again); };
   }, [orgId, key, enabled]);
   return enabled && key ? cached(key) : [];
+}
+
+/** Tổ trưởng chọn người trong tổ làm một việc của tổ; `worker` trống = trả về cả tổ */
+export async function splitTeamTask(orgId: string, uid: string, stageId: string, worker: string | null): Promise<void> {
+  requireOnline('chia việc');
+  if (!supabase) throw new Error('Supabase chưa được cấu hình');
+  const { error } = await supabase.rpc('split_team_task', { p_stage: stageId, p_worker: worker });
+  if (error) throw new Error(error.message);
+  await refresh(orgId, cacheKey(orgId, uid));
+}
+
+export interface AssignmentStatus {
+  stage_id: string; cycle_id: string; task: string;
+  planned_start: string | null; planned_end: string | null; done: boolean;
+  worker_id: string | null; team_id: string | null; worker_name: string | null; team_name: string | null;
+  /** lần ghi việc gần nhất kể từ khi giao */
+  logged_at: string | null; logged_by: string | null; logged_today: boolean;
+}
+
+/** Tình hình giao việc (chủ, quản lý; cần mạng) */
+export async function fetchAssignmentStatus(orgId: string): Promise<AssignmentStatus[]> {
+  requireOnline('xem tình hình giao việc');
+  if (!supabase) throw new Error('Supabase chưa được cấu hình');
+  const { data, error } = await supabase.rpc('get_assignment_status', { p_org: orgId });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AssignmentStatus[];
 }
 
 /** Giao các việc cho một người (`worker`) hoặc một tổ (`team`); cả hai trống = bỏ giao */
