@@ -41,7 +41,6 @@ begin
   if v_org is null then raise exception 'Tài khoản % chưa là chủ của cơ sở nào%.', v_email, case when v_org_name <> '' then ' tên "' || v_org_name || '"' else '' end; end if;
   perform set_config('statement_timeout', '0', true);
   perform set_config('agri.legacy_cycle_insert', 'on', true);   -- cho phép tạo vụ ngoài giao diện
-  perform set_config('agri.withdrawal_exempt', '1', true);      -- dữ liệu mẫu không bị chặn bởi thời gian cách ly vật tư
 
   -- =============================================================== XÓA
   if v_mode = 'XOA' then
@@ -100,7 +99,6 @@ begin
   select id into v_u_pack from units_of_measure where organization_id is null and code = 'pack';
   select id into v_u_piece from units_of_measure where organization_id is null and code = 'piece';
 
-  alter table production_cycles disable trigger production_cycles_quota;       -- bỏ qua hạn mức số vụ khi nạp mẫu
   alter table worker_teams disable trigger worker_teams_leader_guard;          -- tổ trưởng mẫu chưa có tài khoản đăng nhập
 
   -- =============================================================== ĐỐI TÁC
@@ -135,6 +133,13 @@ begin
   insert into materials (id, organization_id, name, base_unit_id, material_group, reorder_threshold, withdrawal_days, description)
     select m.id, v_org, m.name, m.unit, m.grp, 20, m.wd, 'Mẫu quy mô lớn' from smp_mat m
      where not exists (select 1 from materials e where e.id = m.id);
+  -- hoạt chất / thành phần: để nhật ký vật tư và hồ sơ truy xuất không bị trống
+  update materials e set active_ingredient = x.ai
+    from smp_mat m join (values
+      (1, 'N 20% – P2O5 20% – K2O 15%'), (2, 'Chất hữu cơ và vi sinh vật có ích'), (3, 'NPK bổ sung vi lượng'),
+      (4, 'Metalaxyl-M + Mancozeb'), (5, 'Bacillus thuringiensis'), (6, 'Không có hoạt chất (hạt giống)'),
+      (7, 'Không có hoạt chất (xơ dừa)'), (8, 'Không có hoạt chất (phụ kiện)')) x (idx, ai) on x.idx = m.idx
+   where e.id = m.id and e.active_ingredient is null;
 
   -- =============================================================== PHÂN KHU, NHÀ MÀNG, KHO
   create temp table smp_area (k int, id uuid default gen_random_uuid(), name text) on commit drop;
@@ -220,6 +225,14 @@ begin
            (case sl.slot when 'ended' then 'ended' when 'active' then 'active' else 'preparing' end)::cycle_status
       from smp_cell ce cross join (values ('ended'), ('active'), ('preparing')) sl (slot)
       join smp_tpl tp on tp.k = ce.k and tp.kind = case when ce.c % 2 = 1 then 'sys' else 'own' end;
+  -- gói dịch vụ phải đủ chỗ cho các vụ đang sản xuất của bộ mẫu (cộng 5 chỗ để thử tạo vụ mới); không tắt kiểm tra hạn mức
+  for r in select v_org as org, (select count(*)::int from smp_cyc where status = 'active') as n loop
+    if (current_subscription(r.org)).id is null then
+      raise exception 'Cơ sở chưa có gói còn hiệu lực. Hãy gia hạn gói ở trang quản trị rồi chạy lại.';
+    end if;
+    update subscriptions set max_cycles = greatest(max_cycles, r.n + 5 + (select count(*)::int from production_cycles pc where pc.owner_org_id = r.org and pc.status in ('active', 'paused')))
+     where id = (current_subscription(r.org)).id;
+  end loop;
   insert into production_cycles (id, owner_org_id, area_id, crop_type_id, status, start_date, expected_end_date, end_date, name, code, template_id, template_name,
                                  template_version, planted_area_m2, plant_count, variety_name, target_yield_kg, budget_amount, sowing_date, planting_date, note)
     select y.id, v_org, ce.id, v_crop, y.status, y.start_d, y.start_d + 78, case when y.status = 'ended' then y.start_d + 78 end,
@@ -264,6 +277,12 @@ begin
       from smp_log l join smp_worker w on w.k = l.k and w.idx = 1;
 
   -- =============================================================== KHO: xuất cho từng việc, nhập 2 đợt có hóa đơn, tồn
+  -- cách ly: 7 ngày trước và trong đợt thu hoạch chỉ kiểm tra sâu bệnh, không phun thuốc
+  update activity_logs al set note = 'Kiểm tra sâu bệnh, không phun thuốc (cách ly trước thu hoạch)'
+    from smp_log l
+   where al.id = l.id and l.wcode = 'spraying'
+     and exists (select 1 from production_stages h join work_types w on w.id = h.work_type_id and w.code = 'harvesting'
+                  where h.cycle_id = l.cycle_id and l.d between h.planned_start - 7 and h.planned_end);
   create temp table smp_issue (id uuid default gen_random_uuid(), log_id uuid, cycle_id uuid, k int, mat int, qty numeric, d date) on commit drop;
   insert into smp_issue (log_id, cycle_id, k, mat, qty, d)
     select l.id, l.cycle_id, l.k,
@@ -273,11 +292,13 @@ begin
            case l.wcode when 'fertilizing' then (array[2, 25, 40])[1 + extract(doy from l.d)::int % 3]
                         when 'spraying' then 1.2 when 'substrate_prep' then 900 when 'tray_sowing' then 3 when 'trellising' then 1500 end,
            l.d
-      from smp_log l where l.wcode in ('fertilizing', 'spraying', 'substrate_prep', 'tray_sowing', 'trellising');
+      from smp_log l where l.wcode in ('fertilizing', 'spraying', 'substrate_prep', 'tray_sowing', 'trellising')
+       and not (l.wcode = 'spraying' and exists (select 1 from production_stages h join work_types w on w.id = h.work_type_id and w.code = 'harvesting'
+                                                   where h.cycle_id = l.cycle_id and l.d between h.planned_start - 7 and h.planned_end));
 
   create temp table smp_rcpt (id uuid default gen_random_uuid(), k int, rnd int, mat int, sup int, qty numeric, cost bigint, d date, bill_id uuid) on commit drop;
   insert into smp_rcpt (k, rnd, mat, sup, qty, cost, d)
-    select i.k, 1, i.mat, (1 + (m.idx + i.k) % 8), ceil(sum(i.qty) * 1.15 + 5), (m.price * 1.00)::bigint, v_today - 215
+    select i.k, 1, i.mat, (1 + (m.idx + i.k) % 8), ceil(sum(i.qty) * 1.15 + 5), (m.price * 1.00)::bigint, least(v_today - 215, min(i.d) - 3)
       from smp_issue i join smp_mat m on m.idx = i.mat where i.d < v_today - 70 group by i.k, i.mat, m.idx, m.price;
   insert into smp_rcpt (k, rnd, mat, sup, qty, cost, d)
     select i.k, 2, i.mat, (1 + (m.idx + i.k) % 8), ceil(sum(i.qty) * 1.5 + 20), (m.price * 1.04)::bigint, v_today - 70
@@ -315,12 +336,12 @@ begin
      where wt.code = 'harvesting' and ps.status in ('done', 'in_progress') and ps.planned_start <= v_today - 1;
   update smp_h set cust = case when n % 5 = 0 then null else 1 + (k + c + n) % 10 end,
                    price = 24000 + k * 500 + c * 300;
-  update smp_h set amount = round(qty * 0.98 * price)::bigint;   -- bán đúng sản lượng thực (sau hao hụt 2%)
+  update smp_h set amount = round((qty - round(qty * 0.02, 1)) * price)::bigint;   -- bán đúng sản lượng thực (sau hao hụt 2%)
   insert into harvest_records (id, organization_id, cycle_id, harvested_at, grade, quantity, unit, loss_quantity, note)
     select id, v_org, cycle_id, (d + time '06:30') at time zone v_tz, case when n % 3 = 0 then 'B' else 'A' end, qty, 'kg', round(qty * 0.02, 1), 'Mẫu quy mô lớn'
       from smp_h;
   insert into sales_records (id, organization_id, cycle_id, sold_date, quantity, unit, amount, buyer_note, partner_id, invoice_no, due_date)
-    select h.id, v_org, h.cycle_id, h.d, round(h.qty * 0.98, 1), 'kg', h.amount, case when h.cust is null then 'Bán lẻ tại vườn' else p.name end, p.id,
+    select h.id, v_org, h.cycle_id, h.d, h.qty - round(h.qty * 0.02, 1), 'kg', h.amount, case when h.cust is null then 'Bán lẻ tại vườn' else p.name end, p.id,
            case when h.cust is not null then 'BHL-' || chr(64 + h.k) || h.c || '-' || h.n end,
            case when h.cust is not null then h.d + case when h.cust % 2 = 0 then 15 else 30 end end
       from smp_h h left join smp_partner p on p.kind = 'cus' and p.idx = h.cust;
@@ -371,7 +392,6 @@ begin
       from smp_worker w join smp_area a on a.k = w.k
      where w.n % 10 <> 4 and extract(dow from v_today) <> 0 and (now() at time zone v_tz)::time > time '07:30';
 
-  alter table production_cycles enable trigger production_cycles_quota;
   alter table worker_teams enable trigger worker_teams_leader_guard;
 
   select count(*) into n_cnt from production_cycles where owner_org_id = v_org and code like 'MAUL-%';

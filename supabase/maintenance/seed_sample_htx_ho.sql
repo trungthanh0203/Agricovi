@@ -40,7 +40,6 @@ begin
   if v_coop is null then raise exception 'Tài khoản % chưa là chủ của hợp tác xã nào.', v_email; end if;
   perform set_config('statement_timeout', '0', true);
   perform set_config('agri.legacy_cycle_insert', 'on', true);
-  perform set_config('agri.withdrawal_exempt', '1', true);
 
   -- =============================================================== XÓA
   if v_mode = 'XOA' then
@@ -96,7 +95,6 @@ begin
   select id into v_u_pack from units_of_measure where organization_id is null and code = 'pack';
   select id into v_u_piece from units_of_measure where organization_id is null and code = 'piece';
 
-  alter table production_cycles disable trigger production_cycles_quota;
 
   -- =============================================================== 5 HỘ: dùng hộ có sẵn, thiếu thì tạo
   create temp table smp_hh (k int, id uuid, name text, managed boolean) on commit drop;
@@ -156,6 +154,13 @@ begin
   insert into materials (id, organization_id, name, base_unit_id, material_group, reorder_threshold, withdrawal_days, description)
     select m.id, h.id, m.name, m.unit, m.grp, 20, m.wd, 'Dữ liệu mẫu hộ' from smp_mat m join smp_hh h on h.k = m.k
      where not exists (select 1 from materials e where e.id = m.id);
+  -- hoạt chất / thành phần: để nhật ký vật tư và hồ sơ truy xuất không bị trống
+  update materials e set active_ingredient = x.ai
+    from smp_mat m join (values
+      (1, 'N 20% – P2O5 20% – K2O 15%'), (2, 'Chất hữu cơ và vi sinh vật có ích'), (3, 'NPK bổ sung vi lượng'),
+      (4, 'Metalaxyl-M + Mancozeb'), (5, 'Bacillus thuringiensis'), (6, 'Không có hoạt chất (hạt giống)'),
+      (7, 'Không có hoạt chất (xơ dừa)'), (8, 'Không có hoạt chất (phụ kiện)')) x (idx, ai) on x.idx = m.idx
+   where e.id = m.id and e.active_ingredient is null;
 
   -- =============================================================== PHÂN KHU, NHÀ MÀNG, KHO
   create temp table smp_area (k int, id uuid default gen_random_uuid(), name text) on commit drop;
@@ -218,6 +223,14 @@ begin
                         else v_today + (81 - ((array[12, 68])[ce.c] + ce.k - 1)) end,
            (case sl.slot when 'ended' then 'ended' when 'active' then 'active' else 'preparing' end)::cycle_status
       from smp_cell ce join smp_hh h on h.k = ce.k cross join (values ('ended'), ('active'), ('preparing')) sl (slot);
+  -- gói dịch vụ phải đủ chỗ cho các vụ đang sản xuất của bộ mẫu (cộng 5 chỗ để thử tạo vụ mới); không tắt kiểm tra hạn mức
+  for r in select owner_org as org, count(*)::int as n from smp_cyc where status = 'active' group by owner_org loop
+    if (current_subscription(r.org)).id is null then
+      raise exception 'Cơ sở chưa có gói còn hiệu lực. Hãy gia hạn gói ở trang quản trị rồi chạy lại.';
+    end if;
+    update subscriptions set max_cycles = greatest(max_cycles, r.n + 5 + (select count(*)::int from production_cycles pc where pc.owner_org_id = r.org and pc.status in ('active', 'paused')))
+     where id = (current_subscription(r.org)).id;
+  end loop;
   insert into production_cycles (id, owner_org_id, area_id, crop_type_id, status, start_date, expected_end_date, end_date, name, code, template_id, template_name,
                                  template_version, planted_area_m2, plant_count, variety_name, target_yield_kg, budget_amount, sowing_date, planting_date, note)
     select y.id, y.owner_org, ce.id, v_crop, y.status, y.start_d, y.start_d + 78, case when y.status = 'ended' then y.start_d + 78 end,
@@ -258,6 +271,12 @@ begin
       from smp_log l join smp_hh h on h.k = l.k;
 
   -- =============================================================== KHO của hộ: xuất theo việc, nhập có hóa đơn, tồn; công nợ phải trả nhà cung ứng
+  -- cách ly: 7 ngày trước và trong đợt thu hoạch chỉ kiểm tra sâu bệnh, không phun thuốc
+  update activity_logs al set note = 'Kiểm tra sâu bệnh, không phun thuốc (cách ly trước thu hoạch)'
+    from smp_log l
+   where al.id = l.id and l.wcode = 'spraying'
+     and exists (select 1 from production_stages h join work_types w on w.id = h.work_type_id and w.code = 'harvesting'
+                  where h.cycle_id = l.cycle_id and l.d between h.planned_start - 7 and h.planned_end);
   create temp table smp_issue (id uuid default gen_random_uuid(), log_id uuid, cycle_id uuid, k int, mat int, qty numeric, d date) on commit drop;
   insert into smp_issue (log_id, cycle_id, k, mat, qty, d)
     select l.id, l.cycle_id, l.k,
@@ -265,10 +284,12 @@ begin
                         when 'substrate_prep' then 7 when 'tray_sowing' then 6 when 'trellising' then 8 end,
            case l.wcode when 'fertilizing' then (array[2, 25, 40])[1 + extract(doy from l.d)::int % 3] when 'spraying' then 1.2 when 'substrate_prep' then 900
                         when 'tray_sowing' then 3 when 'trellising' then 1500 end, l.d
-      from smp_log l where l.wcode in ('fertilizing', 'spraying', 'substrate_prep', 'tray_sowing', 'trellising');
+      from smp_log l where l.wcode in ('fertilizing', 'spraying', 'substrate_prep', 'tray_sowing', 'trellising')
+       and not (l.wcode = 'spraying' and exists (select 1 from production_stages h join work_types w on w.id = h.work_type_id and w.code = 'harvesting'
+                                                   where h.cycle_id = l.cycle_id and l.d between h.planned_start - 7 and h.planned_end));
   create temp table smp_rcpt (id uuid default gen_random_uuid(), k int, mat int, sup int, qty numeric, cost bigint, d date, bill_id uuid) on commit drop;
   insert into smp_rcpt (k, mat, sup, qty, cost, d)
-    select i.k, i.mat, m.sup, ceil(sum(i.qty) * 1.25 + 5), m.price, v_today - 215
+    select i.k, i.mat, m.sup, ceil(sum(i.qty) * 1.25 + 5), m.price, least(v_today - 215, min(i.d) - 3)
       from smp_issue i join smp_mat m on m.k = i.k and m.idx = i.mat group by i.k, i.mat, m.sup, m.price;
   create temp table smp_bill (id uuid default gen_random_uuid(), k int, sup int, d date, total bigint) on commit drop;
   insert into smp_bill (k, sup, d, total) select k, sup, min(d), sum((qty * cost)::bigint) from smp_rcpt group by k, sup;
@@ -287,7 +308,7 @@ begin
       from smp_bill b join smp_hh h on h.k = b.k where (b.k + b.sup) % 3 <> 2;
 
   -- =============================================================== THU HOẠCH
-  create temp table smp_h (id uuid default gen_random_uuid(), cycle_id uuid, k int, c int, n int, owner_org uuid, d date, qty numeric, to_coop boolean, price bigint, amount bigint, cust int) on commit drop;
+  create temp table smp_h (id uuid default gen_random_uuid(), cycle_id uuid, k int, c int, n int, owner_org uuid, d date, qty numeric, to_coop boolean, price bigint, amount bigint, cust int, loss numeric) on commit drop;
   insert into smp_h (cycle_id, k, c, n, owner_org, d, qty)
     select ps.cycle_id, y.k, y.c, (row_number() over (partition by ps.cycle_id order by g))::int, y.owner_org, g::date, round((330 + random() * 160)::numeric, 1)
       from production_stages ps join smp_cyc y on y.id = ps.cycle_id join work_types wt on wt.id = ps.work_type_id
@@ -295,14 +316,16 @@ begin
      where wt.code = 'harvesting' and ps.status in ('done', 'in_progress') and ps.planned_start <= v_today - 1;
   -- vụ theo HTX: HTX thu mua toàn bộ; vụ riêng của hộ: 60% sản lượng bán cho HTX, còn lại hộ bán cho khách của hộ
   update smp_h set to_coop = (owner_org = v_coop) or (n % 5 < 3), price = 23000 + k * 400 + c * 200, cust = 1 + (k + c + n) % 3;
-  update smp_h set amount = round(qty * price)::bigint;
+  -- hao hụt 4–12 kg mỗi lần; thu mua và bán chỉ tính phần còn lại sau hao hụt
+  update smp_h set loss = round((4 + random() * 8)::numeric, 1);
+  update smp_h set amount = round((qty - loss) * price)::bigint;
   insert into harvest_records (id, organization_id, cycle_id, harvested_at, grade, quantity, unit, loss_quantity, note)
-    select id, owner_org, cycle_id, (d + time '06:30') at time zone v_tz, case when n % 3 = 0 then 'B' else 'A' end, qty, 'kg', round((4 + random() * 8)::numeric, 1), 'Dữ liệu mẫu hộ' from smp_h;
+    select id, owner_org, cycle_id, (d + time '06:30') at time zone v_tz, case when n % 3 = 0 then 'B' else 'A' end, qty, 'kg', loss, 'Dữ liệu mẫu hộ' from smp_h;
 
   -- =============================================================== PHIẾU THU MUA HTX–HỘ + trả tiền
   create temp table smp_pr (id uuid default gen_random_uuid(), hid uuid, k int, d date, qty numeric, price bigint, amount bigint, cycle_id uuid, harvest_id uuid, n int, c int) on commit drop;
   insert into smp_pr (hid, k, d, qty, price, amount, cycle_id, harvest_id, n, c)
-    select hh.id, h.k, h.d, h.qty, h.price, h.amount, h.cycle_id, h.id, h.n, h.c from smp_h h join smp_hh hh on hh.k = h.k where h.to_coop;
+    select hh.id, h.k, h.d, h.qty - h.loss, h.price, h.amount, h.cycle_id, h.id, h.n, h.c from smp_h h join smp_hh hh on hh.k = h.k where h.to_coop;
   insert into procurement_receipts (id, cooperative_org_id, household_org_id, cycle_id, crop_type_id, harvest_id, receipt_date, quantity, unit_price, amount, due_date, invoice_no, note)
     select p.id, v_coop, p.hid, p.cycle_id, v_crop, p.harvest_id, p.d, p.qty, p.price, p.amount, p.d + case when p.k = 5 then 10 when p.k % 2 = 0 then 15 else 30 end,
            'PM-H' || p.k || 'C' || p.c || '-' || p.n, 'Thu mua dưa lưới theo phiếu thu hoạch [Mẫu hộ]' from smp_pr p;
@@ -315,12 +338,12 @@ begin
   -- =============================================================== DOANH THU
   -- (a) HTX bán lô hàng đã thu mua của vụ theo HTX cho 3 khách hàng của HTX
   insert into sales_records (id, organization_id, cycle_id, sold_date, quantity, unit, amount, partner_id, invoice_no, due_date)
-    select gen_random_uuid(), v_coop, h.cycle_id, h.d, h.qty, 'kg', round(h.qty * (h.price + 5000))::bigint, c.id, 'BH-H' || h.k || 'C' || h.c || '-' || h.n,
+    select gen_random_uuid(), v_coop, h.cycle_id, h.d, h.qty - h.loss, 'kg', round((h.qty - h.loss) * (h.price + 5000))::bigint, c.id, 'BH-H' || h.k || 'C' || h.c || '-' || h.n,
            h.d + case when h.cust % 2 = 0 then 15 else 30 end
       from smp_h h join smp_cus c on c.idx = h.cust where h.owner_org = v_coop;
   -- (b) hộ bán phần còn lại của vụ riêng cho khách của hộ
   insert into sales_records (id, organization_id, cycle_id, sold_date, quantity, unit, amount, partner_id, invoice_no, due_date)
-    select gen_random_uuid(), h.owner_org, h.cycle_id, h.d, h.qty, 'kg', round(h.qty * (h.price + 3000))::bigint, p.id, 'BL-H' || h.k || 'C' || h.c || '-' || h.n, h.d + 20
+    select gen_random_uuid(), h.owner_org, h.cycle_id, h.d, h.qty - h.loss, 'kg', round((h.qty - h.loss) * (h.price + 3000))::bigint, p.id, 'BL-H' || h.k || 'C' || h.c || '-' || h.n, h.d + 20
       from smp_h h join smp_hp p on p.k = h.k and p.kind = 'cus' and p.idx = 1 where not h.to_coop;
   insert into sale_receipts (id, organization_id, sale_id, received_on, amount, method, note)
     select gen_random_uuid(), sr.organization_id, sr.id, sr.sold_date + 10,
@@ -338,6 +361,5 @@ begin
     select gen_random_uuid(), y.owner_org, y.id, 'utility', 'allocated', 1500000, least(y.start_d + 60, v_today - 1), 'Phân bổ điện, nước theo diện tích nhà màng'
       from smp_cyc y where y.status in ('ended', 'active');
 
-  alter table production_cycles enable trigger production_cycles_quota;
   raise notice 'Đã nạp mẫu: 5 hộ, % vụ, % nhật ký, % lần thu hoạch, % phiếu thu mua.', (select count(*) from smp_cyc), (select count(*) from smp_log), (select count(*) from smp_h), (select count(*) from smp_pr);
 end $$;
